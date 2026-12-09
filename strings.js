@@ -43,6 +43,9 @@ export const STRINGS = {
   // Table Section & Column Headers
   tableSectionTitle: "ထင်းကား မှတ်တမ်းဇယား",
   tableCountTemplate: "စုစုပေါင်း {total} ခုမှ {filtered} ခု ပြသထားသည်",
+  paginationPrev: "ယခင်စာမျက်နှာ",
+  paginationNext: "နောက်စာမျက်နှာ",
+  paginationInfoTemplate: "စာမျက်နှာ {page} / {totalPages} ({start}–{end} / {total} ခု)",
   btnClearFilters: "စစ်ထုတ်မှု ရှင်းမည်",
   btnSortTooltip: "အစီအစဉ်ပြောင်းရန်",
 

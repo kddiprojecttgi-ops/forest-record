@@ -753,6 +753,66 @@ input[type="date"].form-control {
   }
 }
 
+/* Table Pagination */
+.table-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.table-pagination[hidden] {
+  display: none;
+}
+
+.pagination-info {
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pagination-pages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pagination-page-btn {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pagination-page-btn.is-active {
+  background-color: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: #ffffff;
+}
+
+.pagination-page-btn.is-active:hover:not(:disabled) {
+  background-color: var(--accent-primary-hover);
+}
+
+.pagination-ellipsis {
+  padding: 0 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+  user-select: none;
+}
+
 /* ==========================================================================
    Dropdown Options Management Section (Under Table)
    ========================================================================== */
@@ -1072,6 +1132,15 @@ input[type="date"].form-control {
 
   .btn-xs {
     min-height: 36px;
+  }
+
+  .table-pagination {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .pagination-controls {
+    justify-content: space-between;
   }
 
   .toast-container {

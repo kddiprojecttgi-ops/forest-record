@@ -27,6 +27,8 @@ const LOCAL_STORAGE_KEYS = {
   options: "forest_dropdown_options_v1",
 };
 
+const PAGE_SIZE = 50;
+
 // =============================================================================
 // Application State
 // =============================================================================
@@ -53,6 +55,8 @@ const state = {
   },
   storageMode: "supabase", // "supabase" | "local"
   isLoading: true,
+  isPrinting: false,
+  currentPage: 1,
   pendingConfirmAction: null,
 };
 
@@ -86,6 +90,13 @@ const dom = {
   filterForest: document.getElementById("filter-forest"),
   filterKiln: document.getElementById("filter-kiln"),
   filterRemarks: document.getElementById("filter-remarks"),
+
+  // Pagination
+  tablePagination: document.getElementById("table-pagination"),
+  paginationInfo: document.getElementById("pagination-info"),
+  paginationPrevBtn: document.getElementById("pagination-prev-btn"),
+  paginationPages: document.getElementById("pagination-pages"),
+  paginationNextBtn: document.getElementById("pagination-next-btn"),
 
   // Header Reload & Print Controls
   headerReloadBtn: document.getElementById("header-reload-btn"),
@@ -276,6 +287,7 @@ function setStorageMode(mode) {
 
 async function loadInitialData() {
   state.isLoading = true;
+  state.currentPage = 1;
   setStorageMode("connecting");
   renderTable();
 
@@ -707,6 +719,7 @@ function renderTable() {
       </tr>
     `;
     if (dom.recordsCountSummary) dom.recordsCountSummary.textContent = "";
+    if (dom.tablePagination) dom.tablePagination.hidden = true;
     return;
   }
 
@@ -721,6 +734,7 @@ function renderTable() {
   dom.recordsTbody.innerHTML = "";
 
   if (visibleRecords.length === 0) {
+    if (dom.tablePagination) dom.tablePagination.hidden = true;
     const tr = document.createElement("tr");
     const td = document.createElement("td");
     td.colSpan = 7;
@@ -747,16 +761,32 @@ function renderTable() {
     return;
   }
 
+  const totalVisible = visibleRecords.length;
+  const totalPages = Math.max(1, Math.ceil(totalVisible / PAGE_SIZE));
+  if (state.currentPage > totalPages) {
+    state.currentPage = totalPages;
+  } else if (state.currentPage < 1) {
+    state.currentPage = 1;
+  }
+
+  const startIndex = state.isPrinting ? 0 : (state.currentPage - 1) * PAGE_SIZE;
+  const endIndex = state.isPrinting
+    ? totalVisible
+    : Math.min(startIndex + PAGE_SIZE, totalVisible);
+  const pageRecords = visibleRecords.slice(startIndex, endIndex);
+
+  renderPagination(totalVisible, totalPages, startIndex, endIndex);
+
   const fragment = document.createDocumentFragment();
 
-  visibleRecords.forEach((record, index) => {
+  pageRecords.forEach((record, index) => {
     const tr = document.createElement("tr");
 
     // 0. Sequential No Column (1, 2, 3, ...)
     const tdNo = document.createElement("td");
     tdNo.className = "tabular-cell col-no";
     tdNo.setAttribute("data-label", STRINGS.colNo);
-    tdNo.textContent = String(index + 1);
+    tdNo.textContent = String(startIndex + index + 1);
 
     // 1. Date Column (DD-MMM-YYYY)
     const tdDate = document.createElement("td");
@@ -834,6 +864,88 @@ function renderTable() {
   });
 
   dom.recordsTbody.appendChild(fragment);
+}
+
+function getPaginationPageNumbers(currentPage, totalPages) {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+
+  const pages = [1];
+  const left = Math.max(2, currentPage - 1);
+  const right = Math.min(totalPages - 1, currentPage + 1);
+
+  if (left > 2) pages.push("...");
+  for (let p = left; p <= right; p += 1) {
+    pages.push(p);
+  }
+  if (right < totalPages - 1) pages.push("...");
+  pages.push(totalPages);
+
+  return pages;
+}
+
+function renderPagination(totalVisible, totalPages, startIndex, endIndex) {
+  if (!dom.tablePagination) return;
+
+  if (state.isPrinting || totalVisible <= PAGE_SIZE) {
+    dom.tablePagination.hidden = true;
+    return;
+  }
+
+  dom.tablePagination.hidden = false;
+
+  if (dom.paginationInfo) {
+    dom.paginationInfo.textContent = STRINGS.paginationInfoTemplate
+      .replace("{page}", String(state.currentPage))
+      .replace("{totalPages}", String(totalPages))
+      .replace("{start}", String(startIndex + 1))
+      .replace("{end}", String(endIndex))
+      .replace("{total}", String(totalVisible));
+  }
+
+  if (dom.paginationPrevBtn) {
+    dom.paginationPrevBtn.disabled = state.currentPage <= 1;
+  }
+
+  if (dom.paginationNextBtn) {
+    dom.paginationNextBtn.disabled = state.currentPage >= totalPages;
+  }
+
+  if (dom.paginationPages) {
+    dom.paginationPages.innerHTML = "";
+    const pageItems = getPaginationPageNumbers(state.currentPage, totalPages);
+
+    pageItems.forEach((item) => {
+      if (item === "...") {
+        const span = document.createElement("span");
+        span.className = "pagination-ellipsis";
+        span.textContent = "…";
+        dom.paginationPages.appendChild(span);
+        return;
+      }
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `btn btn-secondary btn-sm pagination-page-btn${
+        item === state.currentPage ? " is-active" : ""
+      }`;
+      btn.textContent = String(item);
+      if (item === state.currentPage) {
+        btn.setAttribute("aria-current", "page");
+      }
+      btn.addEventListener("click", () => {
+        if (state.currentPage === item) return;
+        state.currentPage = item;
+        renderTable();
+        document.getElementById("records-table-section")?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      });
+      dom.paginationPages.appendChild(btn);
+    });
+  }
 }
 
 // =============================================================================
@@ -933,8 +1045,12 @@ function preparePrintReport() {
 }
 
 function handlePrintPdf() {
+  state.isPrinting = true;
   preparePrintReport();
+  renderTable();
   window.print();
+  state.isPrinting = false;
+  renderTable();
 }
 
 // =============================================================================
@@ -993,6 +1109,7 @@ function bindEvents() {
 
       dom.addRemarks.value = "";
       dom.addDate.value = record_date;
+      state.currentPage = 1;
 
       renderFilterSelects();
       renderTable();
@@ -1026,6 +1143,7 @@ function bindEvents() {
           dom.filterDateEnd.removeAttribute("min");
         }
       }
+      state.currentPage = 1;
       renderTable();
     });
   });
@@ -1052,6 +1170,7 @@ function bindEvents() {
       dom.filterDate.value = "";
     }
 
+    state.currentPage = 1;
     renderTable();
   };
 
@@ -1079,11 +1198,34 @@ function bindEvents() {
       dom.filterDateEnd.value = "";
       dom.filterDateEnd.removeAttribute("min");
     }
+    state.currentPage = 1;
     renderTable();
   };
 
   dom.clearFiltersBtn?.addEventListener("click", clearAllFilters);
   dom.inlineClearFiltersBtn?.addEventListener("click", clearAllFilters);
+
+  // Pagination Previous / Next Controls
+  dom.paginationPrevBtn?.addEventListener("click", () => {
+    if (state.currentPage <= 1) return;
+    state.currentPage -= 1;
+    renderTable();
+    document.getElementById("records-table-section")?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  });
+
+  dom.paginationNextBtn?.addEventListener("click", () => {
+    const totalPages = Math.max(1, Math.ceil(getFilteredAndSortedRecords().length / PAGE_SIZE));
+    if (state.currentPage >= totalPages) return;
+    state.currentPage += 1;
+    renderTable();
+    document.getElementById("records-table-section")?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  });
 
   // Column Sorting
   document.querySelectorAll(".sort-btn").forEach((btn) => {
@@ -1098,6 +1240,7 @@ function bindEvents() {
         state.sort.direction = col === "record_date" ? "desc" : "asc";
       }
 
+      state.currentPage = 1;
       renderSortIndicators();
       renderTable();
     });
@@ -1213,7 +1356,15 @@ function bindEvents() {
     window.location.reload();
   });
   dom.tablePrintBtn?.addEventListener("click", handlePrintPdf);
-  window.addEventListener("beforeprint", preparePrintReport);
+  window.addEventListener("beforeprint", () => {
+    state.isPrinting = true;
+    preparePrintReport();
+    renderTable();
+  });
+  window.addEventListener("afterprint", () => {
+    state.isPrinting = false;
+    renderTable();
+  });
 
   // Retry Supabase Connection
   dom.retrySyncBtn?.addEventListener("click", () => {
