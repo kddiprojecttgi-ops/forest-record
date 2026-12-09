@@ -1,0 +1,126 @@
+/**
+ * strings.js
+ * -----------------------------------------------------------------------------
+ * Centralized UI text strings for the Lime Kiln Record application.
+ * Edit any value below to customize labels, headings, placeholders,
+ * buttons, or notification messages without modifying application logic.
+ * -----------------------------------------------------------------------------
+ */
+
+export const STRINGS = {
+  // Page & Brand Header
+  appTitle: "ထင်းကားမှတ်တမ်းစာရင်း",
+  brandName: "ထင်းကားမှတ်တမ်း",
+
+  // Top Navigation Links
+  navAddRecord: "မှတ်တမ်းထည့်ရန်",
+  navRecordsTable: "မှတ်တမ်းဇယား",
+  navManageOptions: "စာရင်းစီမံရန်",
+  btnReloadPage: "ပြန်လည်စတင်မည်",
+  btnPrintPdf: "PDF ထုတ်ရန်",
+
+  // Month abbreviations used for Date format: DD-MMM-YYYY (e.g. 20-Jan-2026)
+  monthNamesShort: [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  ],
+
+  // Add New Record Form (Above Table)
+  addRecordSectionTitle: "မှတ်တမ်းအသစ် ထည့်သွင်းရန်",
+  addRecordSectionDesc: "နေ့စဉ်ထင်းတင်ကားနှင့် ဖိုအချက်အလက်များကို ဖြည့်သွင်းပါ",
+  labelFormDate: "ရက်စွဲ",
+  labelFormTruck: "ကားနံပါတ်",
+  labelFormForest: "ထင်းတော",
+  labelFormKiln: "ဖိုနံပါတ်",
+  labelFormRemarks: "မှတ်ချက်",
+  labelOptionalTag: "(မထည့်လည်းရ)",
+  placeholderSelectTruck: "ကားနံပါတ် ရွေးချယ်ပါ",
+  placeholderSelectForest: "ထင်းတော ရွေးချယ်ပါ",
+  placeholderSelectKiln: "ဖိုနံပါတ် ရွေးချယ်ပါ",
+  placeholderRemarks: "မှတ်ချက် ရေးသားရန် (လိုအပ်ပါက)",
+  btnAddRecord: "သိမ်းဆည်းမည်",
+
+  // Table Section & Column Headers
+  tableSectionTitle: "ထင်းကား မှတ်တမ်းဇယား",
+  tableCountTemplate: "စုစုပေါင်း {total} ခုမှ {filtered} ခု ပြသထားသည်",
+  btnClearFilters: "စစ်ထုတ်မှု ရှင်းမည်",
+  btnSortTooltip: "အစီအစဉ်ပြောင်းရန်",
+
+  // Exact Table Column Titles
+  colNo: "No",
+  colDate: "နေ့စွဲ",
+  colTruck: "ကားနံပါတ်",
+  colForest: "ထင်းတော",
+  colKiln: "ဖိုနံပါတ်",
+  colRemarks: "မှတ်ချက်",
+  colActions: "လုပ်ဆောင်ချက်",
+
+  // Column Filter Dropdown Labels
+  filterAllOption: "အားလုံး",
+  filterStartDateLabel: "မှ",
+  filterEndDateLabel: "ထိ",
+
+  // Row Actions
+  btnEdit: "ပြင်ဆင်ရန်",
+  btnDelete: "ဖျက်ရန်",
+  emptyRemarksFallback: "—",
+
+  // Empty & Loading States
+  loadingRecordsText: "မှတ်တမ်းများ ခေါ်ယူနေပါသည်...",
+  emptyStateTitle: "မှတ်တမ်း မရှိသေးပါ",
+  emptyStateDesc: "အထက်ပါ ဖောင်မှတစ်ဆင့် ထင်းကားမှတ်တမ်းအသစ် ထည့်သွင်းနိုင်ပါသည်။",
+  filteredEmptyTitle: "ရှာဖွေမှုနှင့် ကိုက်ညီသော မှတ်တမ်း မတွေ့ပါ",
+  filteredEmptyDesc: "စစ်ထုတ်ထားသော စာသားများကို ပြန်လည်ရှင်းလင်းပြီး ထပ်မံကြည့်ရှုပါ။",
+
+  // Dropdown Options Management Form (Under Table)
+  optionsSectionTitle: "ရွေးချယ်မှုစာရင်းများ စီမံခန့်ခွဲရန်",
+  optionsSectionDesc: "အထက်ပါ ဇယားဖောင်တွင် ရွေးချယ်အသုံးပြုမည့် ကားနံပါတ်၊ ထင်းတောနှင့် ဖိုနံပါတ်များကို ထည့်သွင်း/ဖျက်သိမ်းနိုင်ပါသည်",
+
+  optionTitleTruck: "ကားနံပါတ်",
+  optionPlaceholderTruck: "ကားနံပါတ်အသစ် (ဥပမာ 5K-1234)",
+  optionTitleForest: "ထင်းတော",
+  optionPlaceholderForest: "ထင်းတောအမည်အသစ်",
+  optionTitleKiln: "ဖိုနံပါတ်",
+  optionPlaceholderKiln: "ဖိုနံပါတ်အသစ် (ဥပမာ ဖို-၁)",
+
+  btnAddOption: "ထည့်မည်",
+  btnDeleteOption: "ဖျက်",
+  optionEmptyList: "စာရင်းမရှိသေးပါ",
+  optionCountSuffix: "ခု",
+
+  // Edit Record Modal
+  editModalTitle: "မှတ်တမ်း ပြင်ဆင်ရန်",
+  btnSaveChanges: "ပြင်ဆင်ချက် သိမ်းမည်",
+  btnCancel: "မလုပ်တော့ပါ",
+
+  // Delete Confirmation Modal
+  confirmModalTitle: "ဖျက်သိမ်းရန် အတည်ပြုပါ",
+  confirmDeleteRecordText: "ဤမှတ်တမ်းကို ဖျက်သိမ်းရန် သေချာပါသလား? ဖျက်ပြီးပါက ပြန်လည်ရယူနိုင်မည် မဟုတ်ပါ။",
+  confirmDeleteOptionText: "စာရင်းမှ \"{value}\" ကို ဖျက်သိမ်းရန် သေချာပါသလား? (ရှိပြီးသား မှတ်တမ်းဟောင်းများ ပျက်သွားမည် မဟုတ်ပါ)",
+  btnConfirmDelete: "ဖျက်သိမ်းမည်",
+
+  // Print / PDF Report Labels
+  printReportTitle: "ထင်းကားမှတ်တမ်းစာရင်း အစီရင်ခံစာ",
+  printDateLabel: "ထုတ်ယူသည့်နေ့စွဲ -",
+  printTotalLabel: "စုစုပေါင်းမှတ်တမ်း -",
+  printActiveFiltersLabel: "စစ်ထုတ်မှု -",
+  printNoFiltersText: "အားလုံး (စစ်ထုတ်မှုမရှိ)",
+
+  // Validation & Feedback Messages
+  msgRecordAdded: "မှတ်တမ်းအသစ်ကို အောင်မြင်စွာ သိမ်းဆည်းပြီးပါပြီ။",
+  msgRecordUpdated: "မှတ်တမ်းကို အောင်မြင်စွာ ပြင်ဆင်ပြီးပါပြီ။",
+  msgRecordDeleted: "မှတ်တမ်းကို ဖျက်သိမ်းပြီးပါပြီ။",
+  msgOptionAdded: "\"{value}\" ကို စာရင်းသို့ ထည့်သွင်းပြီးပါပြီ။",
+  msgOptionDeleted: "\"{value}\" ကို စာရင်းမှ ဖျက်သိမ်းပြီးပါပြီ။",
+  msgFillRequiredFields: "ကျေးဇူးပြု၍ ရက်စွဲ၊ ကားနံပါတ်၊ ထင်းတောနှင့် ဖိုနံပါတ်တို့ကို ပြည့်စုံစွာ ရွေးချယ်ပါ။",
+  msgEnterOptionValue: "ကျေးဇူးပြု၍ ထည့်သွင်းလိုသော စာသားကို ရိုက်ထည့်ပါ။",
+  msgDuplicateOption: "\"{value}\" သည် စာရင်းထဲတွင် ရှိပြီးသား ဖြစ်ပါသည်။",
+
+  // Supabase Connection / Sync Notices
+  syncLocalFallbackNotice: "Supabase ဇယားများ (forest_records, forest_dropdown_options) မတွေ့ရသေးပါ သို့မဟုတ် ချိတ်ဆက်ခွင့် မရှိသေးပါ။ လက်ရှိတွင် Browser Local Storage ဖြင့် ယာယီသိမ်းဆည်းထားပါသည်။",
+  syncBtnRetry: "Supabase ပြန်ချိတ်မည်",
+  syncConnectingStatus: "အင်တာနက်ချိတ်ဆက်နေသည် (VPN လိုအပ်သည်)",
+  syncConnectedStatus: "အင်တာနက်ချိတ်ဆက်ပြီးပြီ",
+  syncLocalStatus: "Local Storage (ယာယီ)",
+  syncErrorSave: "Supabase သို့ သိမ်းဆည်းရာတွင် အမှားအယွင်း ရှိနေပါသည်။",
+};

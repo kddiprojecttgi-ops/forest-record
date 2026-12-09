@@ -1,0 +1,8 @@
+{
+  "name": "Forest Record",
+  "description": "Responsive lime kiln operations ledger for tracking dates, trucks, firewood forests, kiln numbers, and remarks with independent column filtering, PDF printing, and Supabase persistence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
