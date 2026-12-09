@@ -1,0 +1,31 @@
+{
+  "id": "/",
+  "name": "ထင်းကားမှတ်တမ်းစာရင်း",
+  "short_name": "ထင်းကား",
+  "description": "နေ့စဉ်ထင်းတင်ကား၊ ထင်းတောနှင့် ဖိုနံပါတ် မှတ်တမ်းစာရင်း",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#ffffff",
+  "background_color": "#f6f6f3",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
