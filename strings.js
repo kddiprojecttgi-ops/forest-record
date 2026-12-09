@@ -122,7 +122,7 @@ export const STRINGS = {
   // Supabase Connection / Sync Notices
   syncLocalFallbackNotice: "Supabase ဇယားများ (forest_records, forest_dropdown_options) မတွေ့ရသေးပါ သို့မဟုတ် ချိတ်ဆက်ခွင့် မရှိသေးပါ။ လက်ရှိတွင် Browser Local Storage ဖြင့် ယာယီသိမ်းဆည်းထားပါသည်။",
   syncBtnRetry: "Supabase ပြန်ချိတ်မည်",
-  syncConnectingStatus: "အင်တာနက်ချိတ်ဆက်နေသည် (VPN လိုအပ်သည်)",
+  syncConnectingStatus: "အင်တာနက်ချိတ်ဆက်နေသည် (ချိတ်မရလျှင် VPN သုံးပါ)",
   syncConnectedStatus: "အင်တာနက်ချိတ်ဆက်ပြီးပြီ",
   syncLocalStatus: "Local Storage (ယာယီ)",
   syncErrorSave: "Supabase သို့ သိမ်းဆည်းရာတွင် အမှားအယွင်း ရှိနေပါသည်။",
