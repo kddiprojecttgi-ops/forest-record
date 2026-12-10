@@ -14,12 +14,18 @@
       content="Responsive lime kiln operations ledger for tracking dates, trucks, firewood forests, kiln numbers, and remarks."
     />
     <meta property="og:type" content="website" />
+    <meta property="og:image" content="/pwa-512x512.png" />
     <meta name="theme-color" content="#ffffff" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="ထင်းကားမှတ်တမ်း" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -336,10 +342,10 @@
           </div>
         </section>
 
-        <!-- 3. Dropdown Options Management (Under Table) -->
+        <!-- 3. Dropdown Options Management (Under Table, Collapsed by Default) -->
         <section id="manage-options-section" class="surface-panel no-print" aria-labelledby="options-heading">
-          <div class="section-header">
-            <div>
+          <div id="manage-options-header" class="collapsible-header">
+            <div class="collapsible-heading-wrap">
               <h2 id="options-heading" class="section-title" data-str="optionsSectionTitle">
                 ရွေးချယ်မှုစာရင်းများ စီမံခန့်ခွဲရန်
               </h2>
@@ -347,67 +353,81 @@
                 အထက်ပါ ဇယားဖောင်တွင် ရွေးချယ်အသုံးပြုမည့် ကားနံပါတ်၊ ထင်းတောနှင့် ဖိုနံပါတ်များကို ထည့်သွင်း/ဖျက်သိမ်းနိုင်ပါသည်
               </p>
             </div>
+            <button
+              type="button"
+              id="toggle-options-btn"
+              class="btn btn-secondary btn-sm collapse-toggle-btn"
+              aria-expanded="false"
+              aria-controls="manage-options-body"
+            >
+              <span id="toggle-options-label" data-str="btnExpandOptions">ဖွင့်ရန်</span>
+              <svg class="collapse-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
           </div>
 
-          <div class="options-grid">
-            <!-- Truck Numbers Manager -->
-            <div class="option-column" data-category="truck">
-              <div class="option-col-header">
-                <h3 class="option-col-title" data-str="optionTitleTruck">ကားနံပါတ်</h3>
-                <span id="count-truck" class="option-col-count">0</span>
+          <div id="manage-options-body" class="collapsible-body" hidden>
+            <div class="options-grid">
+              <!-- Truck Numbers Manager -->
+              <div class="option-column" data-category="truck">
+                <div class="option-col-header">
+                  <h3 class="option-col-title" data-str="optionTitleTruck">ကားနံပါတ်</h3>
+                  <span id="count-truck" class="option-col-count">0</span>
+                </div>
+                <form class="option-add-form" data-category="truck" novalidate>
+                  <input
+                    type="text"
+                    id="input-option-truck"
+                    class="form-control"
+                    maxlength="80"
+                    required
+                    placeholder="ကားနံပါတ်အသစ်"
+                  />
+                  <button type="submit" class="btn btn-secondary" data-str="btnAddOption">ထည့်မည်</button>
+                </form>
+                <ul id="list-option-truck" class="option-list" aria-label="Truck Numbers List"></ul>
               </div>
-              <form class="option-add-form" data-category="truck" novalidate>
-                <input
-                  type="text"
-                  id="input-option-truck"
-                  class="form-control"
-                  maxlength="80"
-                  required
-                  placeholder="ကားနံပါတ်အသစ်"
-                />
-                <button type="submit" class="btn btn-secondary" data-str="btnAddOption">ထည့်မည်</button>
-              </form>
-              <ul id="list-option-truck" class="option-list" aria-label="Truck Numbers List"></ul>
-            </div>
 
-            <!-- Wood Forests Manager -->
-            <div class="option-column" data-category="forest">
-              <div class="option-col-header">
-                <h3 class="option-col-title" data-str="optionTitleForest">ထင်းတော</h3>
-                <span id="count-forest" class="option-col-count">0</span>
+              <!-- Wood Forests Manager -->
+              <div class="option-column" data-category="forest">
+                <div class="option-col-header">
+                  <h3 class="option-col-title" data-str="optionTitleForest">ထင်းတော</h3>
+                  <span id="count-forest" class="option-col-count">0</span>
+                </div>
+                <form class="option-add-form" data-category="forest" novalidate>
+                  <input
+                    type="text"
+                    id="input-option-forest"
+                    class="form-control"
+                    maxlength="100"
+                    required
+                    placeholder="ထင်းတောအမည်အသစ်"
+                  />
+                  <button type="submit" class="btn btn-secondary" data-str="btnAddOption">ထည့်မည်</button>
+                </form>
+                <ul id="list-option-forest" class="option-list" aria-label="Firewood Forests List"></ul>
               </div>
-              <form class="option-add-form" data-category="forest" novalidate>
-                <input
-                  type="text"
-                  id="input-option-forest"
-                  class="form-control"
-                  maxlength="100"
-                  required
-                  placeholder="ထင်းတောအမည်အသစ်"
-                />
-                <button type="submit" class="btn btn-secondary" data-str="btnAddOption">ထည့်မည်</button>
-              </form>
-              <ul id="list-option-forest" class="option-list" aria-label="Firewood Forests List"></ul>
-            </div>
 
-            <!-- Kiln Numbers Manager -->
-            <div class="option-column" data-category="kiln">
-              <div class="option-col-header">
-                <h3 class="option-col-title" data-str="optionTitleKiln">ဖိုနံပါတ်</h3>
-                <span id="count-kiln" class="option-col-count">0</span>
+              <!-- Kiln Numbers Manager -->
+              <div class="option-column" data-category="kiln">
+                <div class="option-col-header">
+                  <h3 class="option-col-title" data-str="optionTitleKiln">ဖိုနံပါတ်</h3>
+                  <span id="count-kiln" class="option-col-count">0</span>
+                </div>
+                <form class="option-add-form" data-category="kiln" novalidate>
+                  <input
+                    type="text"
+                    id="input-option-kiln"
+                    class="form-control"
+                    maxlength="80"
+                    required
+                    placeholder="ဖိုနံပါတ်အသစ်"
+                  />
+                  <button type="submit" class="btn btn-secondary" data-str="btnAddOption">ထည့်မည်</button>
+                </form>
+                <ul id="list-option-kiln" class="option-list" aria-label="Kiln Numbers List"></ul>
               </div>
-              <form class="option-add-form" data-category="kiln" novalidate>
-                <input
-                  type="text"
-                  id="input-option-kiln"
-                  class="form-control"
-                  maxlength="80"
-                  required
-                  placeholder="ဖိုနံပါတ်အသစ်"
-                />
-                <button type="submit" class="btn btn-secondary" data-str="btnAddOption">ထည့်မည်</button>
-              </form>
-              <ul id="list-option-kiln" class="option-list" aria-label="Kiln Numbers List"></ul>
             </div>
           </div>
         </section>

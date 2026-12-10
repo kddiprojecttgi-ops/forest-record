@@ -88,6 +88,8 @@ export const STRINGS = {
 
   btnAddOption: "ထည့်မည်",
   btnDeleteOption: "ဖျက်",
+  btnExpandOptions: "ဖွင့်ရန်",
+  btnCollapseOptions: "ပိတ်ရန်",
   optionEmptyList: "စာရင်းမရှိသေးပါ",
   optionCountSuffix: "ခု",
 

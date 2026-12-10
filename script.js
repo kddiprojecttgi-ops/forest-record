@@ -106,6 +106,10 @@ const dom = {
   printActiveFilters: document.getElementById("print-active-filters"),
 
   // Dropdown Options Management
+  manageOptionsHeader: document.getElementById("manage-options-header"),
+  toggleOptionsBtn: document.getElementById("toggle-options-btn"),
+  toggleOptionsLabel: document.getElementById("toggle-options-label"),
+  manageOptionsBody: document.getElementById("manage-options-body"),
   inputOptionTruck: document.getElementById("input-option-truck"),
   inputOptionForest: document.getElementById("input-option-forest"),
   inputOptionKiln: document.getElementById("input-option-kiln"),
@@ -1246,6 +1250,21 @@ function bindEvents() {
     });
   });
 
+  // Dropdown Options Collapsible Panel Toggle (Collapsed by Default)
+  const toggleOptionsPanel = () => {
+    if (!dom.manageOptionsBody || !dom.toggleOptionsBtn) return;
+    const willExpand = dom.manageOptionsBody.hidden;
+    dom.manageOptionsBody.hidden = !willExpand;
+    dom.toggleOptionsBtn.setAttribute("aria-expanded", String(willExpand));
+    if (dom.toggleOptionsLabel) {
+      dom.toggleOptionsLabel.textContent = willExpand
+        ? STRINGS.btnCollapseOptions
+        : STRINGS.btnExpandOptions;
+    }
+  };
+
+  dom.manageOptionsHeader?.addEventListener("click", toggleOptionsPanel);
+
   // Dropdown Options Management Forms (Under Table)
   document.querySelectorAll(".option-add-form").forEach((form) => {
     form.addEventListener("submit", async (e) => {
@@ -1383,6 +1402,12 @@ function init() {
   }
   bindEvents();
   loadInitialData();
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    });
+  }
 }
 
 init();
