@@ -249,11 +249,22 @@
                         <span class="sort-indicator" aria-hidden="true"></span>
                       </button>
                       <div class="th-filter-wrap no-print">
-                        <select
-                          id="filter-truck"
-                          class="filter-input filter-select"
-                          aria-label="Filter by Truck Number"
-                        ></select>
+                        <div class="multi-filter" data-filter-key="truck" id="filter-truck-wrap">
+                          <button
+                            type="button"
+                            id="filter-truck-btn"
+                            class="filter-input multi-filter-btn"
+                            aria-haspopup="listbox"
+                            aria-expanded="false"
+                            aria-label="Filter by Truck Number"
+                          >
+                            <span class="multi-filter-label" data-str="filterAllOption">အားလုံး</span>
+                            <svg class="multi-filter-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
+                          </button>
+                          <div id="filter-truck-menu" class="multi-filter-menu" hidden></div>
+                        </div>
                       </div>
                     </div>
                   </th>
@@ -264,11 +275,22 @@
                         <span class="sort-indicator" aria-hidden="true"></span>
                       </button>
                       <div class="th-filter-wrap no-print">
-                        <select
-                          id="filter-forest"
-                          class="filter-input filter-select"
-                          aria-label="Filter by Firewood Forest"
-                        ></select>
+                        <div class="multi-filter" data-filter-key="forest" id="filter-forest-wrap">
+                          <button
+                            type="button"
+                            id="filter-forest-btn"
+                            class="filter-input multi-filter-btn"
+                            aria-haspopup="listbox"
+                            aria-expanded="false"
+                            aria-label="Filter by Firewood Forest"
+                          >
+                            <span class="multi-filter-label" data-str="filterAllOption">အားလုံး</span>
+                            <svg class="multi-filter-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
+                          </button>
+                          <div id="filter-forest-menu" class="multi-filter-menu" hidden></div>
+                        </div>
                       </div>
                     </div>
                   </th>
@@ -279,11 +301,22 @@
                         <span class="sort-indicator" aria-hidden="true"></span>
                       </button>
                       <div class="th-filter-wrap no-print">
-                        <select
-                          id="filter-kiln"
-                          class="filter-input filter-select"
-                          aria-label="Filter by Kiln Number"
-                        ></select>
+                        <div class="multi-filter" data-filter-key="kiln" id="filter-kiln-wrap">
+                          <button
+                            type="button"
+                            id="filter-kiln-btn"
+                            class="filter-input multi-filter-btn"
+                            aria-haspopup="listbox"
+                            aria-expanded="false"
+                            aria-label="Filter by Kiln Number"
+                          >
+                            <span class="multi-filter-label" data-str="filterAllOption">အားလုံး</span>
+                            <svg class="multi-filter-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
+                          </button>
+                          <div id="filter-kiln-menu" class="multi-filter-menu" hidden></div>
+                        </div>
                       </div>
                     </div>
                   </th>
@@ -294,11 +327,13 @@
                         <span class="sort-indicator" aria-hidden="true"></span>
                       </button>
                       <div class="th-filter-wrap no-print">
-                        <select
+                        <input
+                          type="search"
                           id="filter-remarks"
-                          class="filter-input filter-select"
-                          aria-label="Filter by Remarks"
-                        ></select>
+                          class="filter-input filter-remarks-input"
+                          placeholder="မှတ်ချက် ရှာရန်..."
+                          aria-label="Search by Remarks"
+                        />
                       </div>
                     </div>
                   </th>

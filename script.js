@@ -44,11 +44,12 @@ const state = {
     date: "",
     dateStart: "",
     dateEnd: "",
-    truck: "",
-    forest: "",
-    kiln: "",
+    truck: new Set(),
+    forest: new Set(),
+    kiln: new Set(),
     remarks: "",
   },
+  openFilterKey: null,
   sort: {
     column: "record_date",
     direction: "desc",
@@ -79,6 +80,7 @@ const dom = {
   addSubmitBtn: document.getElementById("add-record-submit"),
 
   // Table & Filters
+  tableScrollWrap: document.querySelector(".table-scroll-wrap"),
   recordsTbody: document.getElementById("records-tbody"),
   recordsCountSummary: document.getElementById("records-count-summary"),
   clearFiltersBtn: document.getElementById("clear-filters-btn"),
@@ -86,9 +88,12 @@ const dom = {
   filterDate: document.getElementById("filter-date"),
   filterDateStart: document.getElementById("filter-date-start"),
   filterDateEnd: document.getElementById("filter-date-end"),
-  filterTruck: document.getElementById("filter-truck"),
-  filterForest: document.getElementById("filter-forest"),
-  filterKiln: document.getElementById("filter-kiln"),
+  filterTruckBtn: document.getElementById("filter-truck-btn"),
+  filterTruckMenu: document.getElementById("filter-truck-menu"),
+  filterForestBtn: document.getElementById("filter-forest-btn"),
+  filterForestMenu: document.getElementById("filter-forest-menu"),
+  filterKilnBtn: document.getElementById("filter-kiln-btn"),
+  filterKilnMenu: document.getElementById("filter-kiln-menu"),
   filterRemarks: document.getElementById("filter-remarks"),
 
   // Pagination
@@ -159,6 +164,7 @@ function applyStrings() {
 
   if (dom.addRemarks) dom.addRemarks.placeholder = STRINGS.placeholderRemarks;
   if (dom.editRemarks) dom.editRemarks.placeholder = STRINGS.placeholderRemarks;
+  if (dom.filterRemarks) dom.filterRemarks.placeholder = STRINGS.filterRemarksPlaceholder;
 
   if (dom.inputOptionTruck) dom.inputOptionTruck.placeholder = STRINGS.optionPlaceholderTruck;
   if (dom.inputOptionForest) dom.inputOptionForest.placeholder = STRINGS.optionPlaceholderForest;
@@ -473,20 +479,20 @@ function getFilteredAndSortedRecords() {
   const fDate = state.filters.date;
   const fDateStart = state.filters.dateStart;
   const fDateEnd = state.filters.dateEnd;
-  const fTruck = state.filters.truck;
-  const fForest = state.filters.forest;
-  const fKiln = state.filters.kiln;
-  const fRemarks = state.filters.remarks;
+  const fTruckSet = state.filters.truck;
+  const fForestSet = state.filters.forest;
+  const fKilnSet = state.filters.kiln;
+  const fRemarks = state.filters.remarks.trim().toLowerCase();
 
   const filtered = state.records.filter((rec) => {
     const recDate = rec.record_date || "";
     if (fDate && recDate !== fDate) return false;
     if (fDateStart && (!recDate || recDate < fDateStart)) return false;
     if (fDateEnd && (!recDate || recDate > fDateEnd)) return false;
-    if (fTruck && (rec.truck_number || "") !== fTruck) return false;
-    if (fForest && (rec.wood_forest || "") !== fForest) return false;
-    if (fKiln && (rec.kiln_number || "") !== fKiln) return false;
-    if (fRemarks && (rec.remarks || "").trim() !== fRemarks) return false;
+    if (fTruckSet.size > 0 && !fTruckSet.has(rec.truck_number || "")) return false;
+    if (fForestSet.size > 0 && !fForestSet.has(rec.wood_forest || "")) return false;
+    if (fKilnSet.size > 0 && !fKilnSet.has(rec.kiln_number || "")) return false;
+    if (fRemarks && !(rec.remarks || "").toLowerCase().includes(fRemarks)) return false;
 
     return true;
   });
@@ -513,7 +519,15 @@ function getFilteredAndSortedRecords() {
 }
 
 function hasActiveFilters() {
-  return Object.values(state.filters).some((v) => v.trim().length > 0);
+  return (
+    state.filters.date.trim().length > 0 ||
+    state.filters.dateStart.trim().length > 0 ||
+    state.filters.dateEnd.trim().length > 0 ||
+    state.filters.truck.size > 0 ||
+    state.filters.forest.size > 0 ||
+    state.filters.kiln.size > 0 ||
+    state.filters.remarks.trim().length > 0
+  );
 }
 
 // =============================================================================
@@ -577,36 +591,167 @@ function renderDropdownSelects() {
   populateSelectElement(dom.addKiln, state.options.kiln, STRINGS.placeholderSelectKiln, true);
 }
 
-function populateFilterSelect(selectEl, entries, filterKey) {
-  if (!selectEl) return;
+function getMultiFilterConfig(filterKey) {
+  const map = {
+    truck: { btnEl: dom.filterTruckBtn, menuEl: dom.filterTruckMenu },
+    forest: { btnEl: dom.filterForestBtn, menuEl: dom.filterForestMenu },
+    kiln: { btnEl: dom.filterKilnBtn, menuEl: dom.filterKilnMenu },
+  };
+  return map[filterKey] || null;
+}
 
-  const currentFilterVal = state.filters[filterKey] || "";
-  selectEl.innerHTML = "";
+function updateMultiFilterTriggerLabel(filterKey) {
+  const cfg = getMultiFilterConfig(filterKey);
+  if (!cfg?.btnEl) return;
 
-  const allOpt = document.createElement("option");
-  allOpt.value = "";
-  allOpt.textContent = STRINGS.filterAllOption;
-  selectEl.appendChild(allOpt);
+  const selectedSet = state.filters[filterKey];
+  const labelEl = cfg.btnEl.querySelector(".multi-filter-label");
+  if (!labelEl) return;
 
-  const validValues = new Set();
-  entries.forEach(({ value, label }) => {
-    validValues.add(value);
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = label;
-    selectEl.appendChild(option);
-  });
-
-  if (currentFilterVal && validValues.has(currentFilterVal)) {
-    selectEl.value = currentFilterVal;
+  if (!selectedSet || selectedSet.size === 0) {
+    labelEl.textContent = STRINGS.filterAllOption;
+    cfg.btnEl.classList.remove("is-filtered");
+  } else if (selectedSet.size === 1) {
+    labelEl.textContent = Array.from(selectedSet)[0];
+    cfg.btnEl.classList.add("is-filtered");
   } else {
-    state.filters[filterKey] = "";
-    selectEl.value = "";
+    labelEl.textContent = STRINGS.filterSelectedCountTemplate.replace(
+      "{count}",
+      String(selectedSet.size)
+    );
+    cfg.btnEl.classList.add("is-filtered");
   }
 }
 
+function closeAllMultiFilters() {
+  ["truck", "forest", "kiln"].forEach((key) => {
+    const cfg = getMultiFilterConfig(key);
+    if (cfg?.menuEl) cfg.menuEl.hidden = true;
+    if (cfg?.btnEl) cfg.btnEl.setAttribute("aria-expanded", "false");
+  });
+  state.openFilterKey = null;
+}
+
+function positionMultiFilterMenu(btnEl, menuEl) {
+  const rect = btnEl.getBoundingClientRect();
+  const menuWidth = Math.max(rect.width, 195);
+  menuEl.style.width = `${menuWidth}px`;
+
+  const viewportWidth = window.innerWidth;
+  const viewportHeight = window.innerHeight;
+  let left = rect.left;
+  if (left + menuWidth > viewportWidth - 8) {
+    left = Math.max(8, viewportWidth - menuWidth - 8);
+  }
+  menuEl.style.left = `${left}px`;
+
+  const spaceBelow = viewportHeight - rect.bottom - 12;
+  const menuHeight = Math.min(260, menuEl.scrollHeight || 220);
+  if (spaceBelow < 150 && rect.top > spaceBelow) {
+    menuEl.style.top = `${Math.max(8, rect.top - menuHeight - 4)}px`;
+  } else {
+    menuEl.style.top = `${rect.bottom + 4}px`;
+  }
+}
+
+function toggleMultiFilter(filterKey) {
+  const cfg = getMultiFilterConfig(filterKey);
+  if (!cfg?.btnEl || !cfg?.menuEl) return;
+
+  const isCurrentlyOpen = !cfg.menuEl.hidden;
+  closeAllMultiFilters();
+  if (isCurrentlyOpen) return;
+
+  cfg.menuEl.hidden = false;
+  cfg.btnEl.setAttribute("aria-expanded", "true");
+  state.openFilterKey = filterKey;
+  positionMultiFilterMenu(cfg.btnEl, cfg.menuEl);
+}
+
+function populateMultiFilter(filterKey, entries) {
+  const cfg = getMultiFilterConfig(filterKey);
+  if (!cfg?.menuEl) return;
+
+  const selectedSet = state.filters[filterKey];
+  const validValues = new Set(entries.map((item) => item.value));
+  for (const val of Array.from(selectedSet)) {
+    if (!validValues.has(val)) {
+      selectedSet.delete(val);
+    }
+  }
+
+  cfg.menuEl.innerHTML = "";
+
+  const allLabel = document.createElement("label");
+  allLabel.className = "multi-filter-option is-all";
+
+  const allCheckbox = document.createElement("input");
+  allCheckbox.type = "checkbox";
+  allCheckbox.checked = selectedSet.size === 0;
+
+  const allText = document.createElement("span");
+  allText.textContent = STRINGS.filterAllOption;
+
+  allLabel.appendChild(allCheckbox);
+  allLabel.appendChild(allText);
+  cfg.menuEl.appendChild(allLabel);
+
+  const itemCheckboxes = [];
+
+  allCheckbox.addEventListener("change", () => {
+    selectedSet.clear();
+    allCheckbox.checked = true;
+    itemCheckboxes.forEach((cb) => {
+      cb.checked = false;
+    });
+    updateMultiFilterTriggerLabel(filterKey);
+    state.currentPage = 1;
+    renderTable();
+  });
+
+  if (entries.length === 0) {
+    const emptyDiv = document.createElement("div");
+    emptyDiv.className = "multi-filter-empty";
+    emptyDiv.textContent = STRINGS.filterEmptyOptions;
+    cfg.menuEl.appendChild(emptyDiv);
+  } else {
+    entries.forEach(({ value, label }) => {
+      const optLabel = document.createElement("label");
+      optLabel.className = "multi-filter-option";
+
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.value = value;
+      checkbox.checked = selectedSet.has(value);
+
+      const textSpan = document.createElement("span");
+      textSpan.textContent = label;
+      textSpan.title = label;
+
+      checkbox.addEventListener("change", () => {
+        if (checkbox.checked) {
+          selectedSet.add(value);
+        } else {
+          selectedSet.delete(value);
+        }
+        allCheckbox.checked = selectedSet.size === 0;
+        updateMultiFilterTriggerLabel(filterKey);
+        state.currentPage = 1;
+        renderTable();
+      });
+
+      itemCheckboxes.push(checkbox);
+      optLabel.appendChild(checkbox);
+      optLabel.appendChild(textSpan);
+      cfg.menuEl.appendChild(optLabel);
+    });
+  }
+
+  updateMultiFilterTriggerLabel(filterKey);
+}
+
 function renderFilterSelects() {
-  // Truck, Forest, Kiln filter options (ascending order)
+  // Truck, Forest, Kiln checkbox multi-filter options (ascending order)
   const buildCategoryEntries = (category, recordKey) => {
     const uniqueValues = new Set();
     state.options[category].forEach((opt) => {
@@ -620,20 +765,9 @@ function renderFilterSelects() {
       .map((val) => ({ value: val, label: val }));
   };
 
-  populateFilterSelect(dom.filterTruck, buildCategoryEntries("truck", "truck_number"), "truck");
-  populateFilterSelect(dom.filterForest, buildCategoryEntries("forest", "wood_forest"), "forest");
-  populateFilterSelect(dom.filterKiln, buildCategoryEntries("kiln", "kiln_number"), "kiln");
-
-  // 3. Remarks filter options (unique non-empty remarks in ascending order)
-  const uniqueRemarks = new Set();
-  state.records.forEach((rec) => {
-    const trimmed = (rec.remarks || "").trim();
-    if (trimmed) uniqueRemarks.add(trimmed);
-  });
-  const remarksEntries = Array.from(uniqueRemarks)
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }))
-    .map((val) => ({ value: val, label: val }));
-  populateFilterSelect(dom.filterRemarks, remarksEntries, "remarks");
+  populateMultiFilter("truck", buildCategoryEntries("truck", "truck_number"));
+  populateMultiFilter("forest", buildCategoryEntries("forest", "wood_forest"));
+  populateMultiFilter("kiln", buildCategoryEntries("kiln", "kiln_number"));
 }
 
 function renderOptionManagers() {
@@ -1038,10 +1172,18 @@ function preparePrintReport() {
         : "—";
       activeParts.push(`${STRINGS.colDate}: ${startText} ~ ${endText}`);
     }
-    if (state.filters.truck.trim()) activeParts.push(`${STRINGS.colTruck}: ${state.filters.truck.trim()}`);
-    if (state.filters.forest.trim()) activeParts.push(`${STRINGS.colForest}: ${state.filters.forest.trim()}`);
-    if (state.filters.kiln.trim()) activeParts.push(`${STRINGS.colKiln}: ${state.filters.kiln.trim()}`);
-    if (state.filters.remarks.trim()) activeParts.push(`${STRINGS.colRemarks}: ${state.filters.remarks.trim()}`);
+    if (state.filters.truck.size > 0) {
+      activeParts.push(`${STRINGS.colTruck}: ${Array.from(state.filters.truck).join(", ")}`);
+    }
+    if (state.filters.forest.size > 0) {
+      activeParts.push(`${STRINGS.colForest}: ${Array.from(state.filters.forest).join(", ")}`);
+    }
+    if (state.filters.kiln.size > 0) {
+      activeParts.push(`${STRINGS.colKiln}: ${Array.from(state.filters.kiln).join(", ")}`);
+    }
+    if (state.filters.remarks.trim()) {
+      activeParts.push(`${STRINGS.colRemarks}: ${state.filters.remarks.trim()}`);
+    }
 
     dom.printActiveFilters.textContent =
       activeParts.length > 0 ? activeParts.join(" | ") : STRINGS.printNoFiltersText;
@@ -1123,33 +1265,70 @@ function bindEvents() {
     }
   });
 
-  // Independent Column Dropdown Filters
-  const filterBindings = [
-    [dom.filterDate, "date"],
-    [dom.filterTruck, "truck"],
-    [dom.filterForest, "forest"],
-    [dom.filterKiln, "kiln"],
-    [dom.filterRemarks, "remarks"],
-  ];
-
-  filterBindings.forEach(([selectEl, filterKey]) => {
-    selectEl?.addEventListener("change", () => {
-      state.filters[filterKey] = selectEl.value;
-      if (filterKey === "date" && selectEl.value) {
-        state.filters.dateStart = "";
-        state.filters.dateEnd = "";
-        if (dom.filterDateStart) {
-          dom.filterDateStart.value = "";
-          dom.filterDateStart.removeAttribute("max");
-        }
-        if (dom.filterDateEnd) {
-          dom.filterDateEnd.value = "";
-          dom.filterDateEnd.removeAttribute("min");
-        }
+  // Exact Date Filter
+  dom.filterDate?.addEventListener("change", () => {
+    const val = dom.filterDate.value || "";
+    state.filters.date = val;
+    if (val) {
+      state.filters.dateStart = "";
+      state.filters.dateEnd = "";
+      if (dom.filterDateStart) {
+        dom.filterDateStart.value = "";
+        dom.filterDateStart.removeAttribute("max");
       }
-      state.currentPage = 1;
-      renderTable();
-    });
+      if (dom.filterDateEnd) {
+        dom.filterDateEnd.value = "";
+        dom.filterDateEnd.removeAttribute("min");
+      }
+    }
+    state.currentPage = 1;
+    renderTable();
+  });
+
+  // Checkbox Multi-Select Column Dropdown Filters (Truck, Forest, Kiln)
+  dom.filterTruckBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleMultiFilter("truck");
+  });
+  dom.filterForestBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleMultiFilter("forest");
+  });
+  dom.filterKilnBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleMultiFilter("kiln");
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!state.openFilterKey) return;
+    if (!e.target.closest(".multi-filter")) {
+      closeAllMultiFilters();
+    }
+  });
+
+  window.addEventListener("resize", () => {
+    if (!state.openFilterKey) return;
+    const cfg = getMultiFilterConfig(state.openFilterKey);
+    if (cfg?.btnEl && cfg?.menuEl && !cfg.menuEl.hidden) {
+      positionMultiFilterMenu(cfg.btnEl, cfg.menuEl);
+    }
+  });
+
+  window.addEventListener(
+    "scroll",
+    (e) => {
+      if (!state.openFilterKey) return;
+      if (e.target instanceof Element && e.target.closest(".multi-filter-menu")) return;
+      closeAllMultiFilters();
+    },
+    true
+  );
+
+  // Remarks Column Textbox Search Filter
+  dom.filterRemarks?.addEventListener("input", () => {
+    state.filters.remarks = dom.filterRemarks.value || "";
+    state.currentPage = 1;
+    renderTable();
   });
 
   // Date Range Filters (Start Date & End Date)
@@ -1186,14 +1365,13 @@ function bindEvents() {
       date: "",
       dateStart: "",
       dateEnd: "",
-      truck: "",
-      forest: "",
-      kiln: "",
+      truck: new Set(),
+      forest: new Set(),
+      kiln: new Set(),
       remarks: "",
     };
-    filterBindings.forEach(([selectEl]) => {
-      if (selectEl) selectEl.value = "";
-    });
+    if (dom.filterDate) dom.filterDate.value = "";
+    if (dom.filterRemarks) dom.filterRemarks.value = "";
     if (dom.filterDateStart) {
       dom.filterDateStart.value = "";
       dom.filterDateStart.removeAttribute("max");
@@ -1202,6 +1380,8 @@ function bindEvents() {
       dom.filterDateEnd.value = "";
       dom.filterDateEnd.removeAttribute("min");
     }
+    closeAllMultiFilters();
+    renderFilterSelects();
     state.currentPage = 1;
     renderTable();
   };
@@ -1362,9 +1542,10 @@ function bindEvents() {
     if (e.target === dom.confirmModal) closeConfirmModal();
   });
 
-  // Close Modals on Escape Key
+  // Close Modals & Open Filter Menus on Escape Key
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      if (state.openFilterKey) closeAllMultiFilters();
       if (dom.editModal && !dom.editModal.hidden) closeEditModal();
       if (dom.confirmModal && !dom.confirmModal.hidden) closeConfirmModal();
     }

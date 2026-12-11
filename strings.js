@@ -60,6 +60,9 @@ export const STRINGS = {
 
   // Column Filter Dropdown Labels
   filterAllOption: "အားလုံး",
+  filterSelectedCountTemplate: "{count} ခု ရွေးထား",
+  filterEmptyOptions: "စာရင်းမရှိပါ",
+  filterRemarksPlaceholder: "မှတ်ချက် ရှာရန်...",
   filterStartDateLabel: "မှ",
   filterEndDateLabel: "ထိ",
 

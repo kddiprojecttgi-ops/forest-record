@@ -618,6 +618,109 @@ input[type="date"].form-control {
   padding-right: 6px;
 }
 
+.multi-filter {
+  position: relative;
+  width: 100%;
+}
+
+.multi-filter-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.multi-filter-btn.is-filtered {
+  border-color: var(--accent-kiln);
+  background-color: #fffbf2;
+}
+
+.multi-filter-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.multi-filter-arrow {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform 150ms var(--ease-settle);
+}
+
+.multi-filter-btn[aria-expanded="true"] .multi-filter-arrow {
+  transform: rotate(180deg);
+}
+
+.multi-filter-menu {
+  position: fixed;
+  z-index: 950;
+  min-width: 185px;
+  max-width: 280px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.14);
+}
+
+.multi-filter-menu[hidden] {
+  display: none;
+}
+
+.multi-filter-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.multi-filter-option:hover {
+  background-color: var(--bg-hover);
+}
+
+.multi-filter-option.is-all {
+  font-weight: 600;
+  border-bottom: 1px solid var(--border-hairline);
+  border-radius: 0;
+  margin-bottom: 2px;
+  padding-bottom: 8px;
+}
+
+.multi-filter-option input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--accent-primary);
+  cursor: pointer;
+}
+
+.multi-filter-option span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.multi-filter-empty {
+  padding: 10px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
 .th-date-filters {
   flex-direction: column;
   align-items: stretch;
