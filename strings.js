@@ -14,8 +14,11 @@ export const STRINGS = {
 
   // Top Navigation Links
   navAddRecord: "မှတ်တမ်းထည့်ရန်",
-  navRecordsTable: "မှတ်တမ်းဇယား",
+  navRecordsTable: "ထင်းကားမှတ်တမ်း",
+  navPaidTable: "ငွေရှင်းပြီးမှတ်တမ်း",
   navManageOptions: "စာရင်းစီမံရန်",
+  bottomAddRecord: "မှတ်တမ်းအသစ် ထည့်သွင်းရန်",
+  btnBackToTop: "အပေါ်သို့",
   btnReloadPage: "ပြန်လည်စတင်မည်",
   btnPrintPdf: "PDF ထုတ်ရန်",
 
@@ -42,6 +45,7 @@ export const STRINGS = {
 
   // Table Section & Column Headers
   tableSectionTitle: "ထင်းကား မှတ်တမ်းဇယား",
+  paidTableSectionTitle: "ငွေရှင်းမှတ်တမ်း",
   tableCountTemplate: "စုစုပေါင်း {total} ခုမှ {filtered} ခု ပြသထားသည်",
   paginationPrev: "ယခင်စာမျက်နှာ",
   paginationNext: "နောက်စာမျက်နှာ",

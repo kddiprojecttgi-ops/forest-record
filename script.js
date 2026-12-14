@@ -58,6 +58,7 @@ const state = {
   isLoading: true,
   isPrinting: false,
   currentPage: 1,
+  paidCurrentPage: 1,
   pendingConfirmAction: null,
 };
 
@@ -102,6 +103,15 @@ const dom = {
   paginationPrevBtn: document.getElementById("pagination-prev-btn"),
   paginationPages: document.getElementById("pagination-pages"),
   paginationNextBtn: document.getElementById("pagination-next-btn"),
+
+  // Paid Records Table & Pagination
+  paidRecordsTbody: document.getElementById("paid-records-tbody"),
+  paidCountSummary: document.getElementById("paid-count-summary"),
+  paidTablePagination: document.getElementById("paid-table-pagination"),
+  paidPaginationInfo: document.getElementById("paid-pagination-info"),
+  paidPaginationPrevBtn: document.getElementById("paid-pagination-prev-btn"),
+  paidPaginationPages: document.getElementById("paid-pagination-pages"),
+  paidPaginationNextBtn: document.getElementById("paid-pagination-next-btn"),
 
   // Header Reload & Print Controls
   headerReloadBtn: document.getElementById("header-reload-btn"),
@@ -298,8 +308,10 @@ function setStorageMode(mode) {
 async function loadInitialData() {
   state.isLoading = true;
   state.currentPage = 1;
+  state.paidCurrentPage = 1;
   setStorageMode("connecting");
   renderTable();
+  renderPaidTable();
 
   try {
     const [recordsData, optionsData] = await Promise.all([
@@ -540,6 +552,7 @@ function renderAll() {
   renderOptionManagers();
   renderSortIndicators();
   renderTable();
+  renderPaidTable();
 }
 
 function sortOptionsAscending(items) {
@@ -982,6 +995,7 @@ function renderTable() {
         await deleteRecord(record.id);
         renderFilterSelects();
         renderTable();
+        renderPaidTable();
         showToast(STRINGS.msgRecordDeleted, "success");
       });
     });
@@ -1082,6 +1096,197 @@ function renderPagination(totalVisible, totalPages, startIndex, endIndex) {
         });
       });
       dom.paginationPages.appendChild(btn);
+    });
+  }
+}
+
+function getPaidRecords() {
+  const paid = state.records.filter((rec) => {
+    const rem = (rec.remarks || "").trim();
+    return rem.startsWith("ရှင်းပြီး") || rem.includes("ရှင်ပြီး");
+  });
+
+  return paid.sort((a, b) => {
+    const dateA = (a.record_date || "").toString();
+    const dateB = (b.record_date || "").toString();
+    if (dateA !== dateB) {
+      return dateB.localeCompare(dateA);
+    }
+    const timeA = (a.created_at || "").toString();
+    const timeB = (b.created_at || "").toString();
+    return timeB.localeCompare(timeA);
+  });
+}
+
+function renderPaidTable() {
+  if (!dom.paidRecordsTbody) return;
+
+  if (state.isLoading) {
+    dom.paidRecordsTbody.innerHTML = `
+      <tr>
+        <td colspan="4" class="table-state-cell">
+          <div class="state-box">
+            <div class="skeleton-bar" style="margin-bottom: 10px;"></div>
+            <p class="state-desc">${escapeHtml(STRINGS.loadingRecordsText)}</p>
+          </div>
+        </td>
+      </tr>
+    `;
+    if (dom.paidCountSummary) dom.paidCountSummary.textContent = "";
+    if (dom.paidTablePagination) dom.paidTablePagination.hidden = true;
+    return;
+  }
+
+  // Filter records where remarks start with "ရှင်းပြီး" or contain "ရှင်ပြီး"
+  const paidRecords = getPaidRecords();
+
+  if (dom.paidCountSummary) {
+    dom.paidCountSummary.textContent = STRINGS.tableCountTemplate
+      .replace("{total}", String(state.records.length))
+      .replace("{filtered}", String(paidRecords.length));
+  }
+
+  dom.paidRecordsTbody.innerHTML = "";
+
+  if (paidRecords.length === 0) {
+    if (dom.paidTablePagination) dom.paidTablePagination.hidden = true;
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 4;
+    td.className = "table-state-cell";
+
+    const box = document.createElement("div");
+    box.className = "state-box";
+
+    const title = document.createElement("p");
+    title.className = "state-title";
+    title.textContent = STRINGS.emptyStateTitle;
+
+    const desc = document.createElement("p");
+    desc.className = "state-desc";
+    desc.textContent = "ငွေရှင်းပြီး (ရှင်းပြီး / ရှင်ပြီး) မှတ်တမ်း မရှိသေးပါ။";
+
+    box.appendChild(title);
+    box.appendChild(desc);
+    td.appendChild(box);
+    tr.appendChild(td);
+    dom.paidRecordsTbody.appendChild(tr);
+    return;
+  }
+
+  const totalVisible = paidRecords.length;
+  const totalPages = Math.max(1, Math.ceil(totalVisible / PAGE_SIZE));
+  if (state.paidCurrentPage > totalPages) {
+    state.paidCurrentPage = totalPages;
+  } else if (state.paidCurrentPage < 1) {
+    state.paidCurrentPage = 1;
+  }
+
+  const startIndex = (state.paidCurrentPage - 1) * PAGE_SIZE;
+  const endIndex = Math.min(startIndex + PAGE_SIZE, totalVisible);
+  const pageRecords = paidRecords.slice(startIndex, endIndex);
+
+  renderPaidPagination(totalVisible, totalPages, startIndex, endIndex);
+
+  const fragment = document.createDocumentFragment();
+
+  pageRecords.forEach((record, index) => {
+    const tr = document.createElement("tr");
+
+    // 0. No
+    const tdNo = document.createElement("td");
+    tdNo.className = "tabular-cell col-no";
+    tdNo.setAttribute("data-label", STRINGS.colNo);
+    tdNo.textContent = String(startIndex + index + 1);
+
+    // 1. Date
+    const tdDate = document.createElement("td");
+    tdDate.className = "tabular-cell col-date";
+    tdDate.setAttribute("data-label", STRINGS.colDate);
+    tdDate.textContent = formatDisplayDate(record.record_date);
+
+    // 2. Forest
+    const tdForest = document.createElement("td");
+    tdForest.className = "col-forest";
+    tdForest.setAttribute("data-label", STRINGS.colForest);
+    tdForest.textContent = record.wood_forest || "";
+
+    // 3. Remarks
+    const tdRemarks = document.createElement("td");
+    tdRemarks.className = "col-remarks remarks-text";
+    tdRemarks.setAttribute("data-label", STRINGS.colRemarks);
+    tdRemarks.textContent = record.remarks || "";
+
+    tr.appendChild(tdNo);
+    tr.appendChild(tdDate);
+    tr.appendChild(tdForest);
+    tr.appendChild(tdRemarks);
+
+    fragment.appendChild(tr);
+  });
+
+  dom.paidRecordsTbody.appendChild(fragment);
+}
+
+function renderPaidPagination(totalVisible, totalPages, startIndex, endIndex) {
+  if (!dom.paidTablePagination) return;
+
+  if (totalVisible <= PAGE_SIZE) {
+    dom.paidTablePagination.hidden = true;
+    return;
+  }
+
+  dom.paidTablePagination.hidden = false;
+
+  if (dom.paidPaginationInfo) {
+    dom.paidPaginationInfo.textContent = STRINGS.paginationInfoTemplate
+      .replace("{page}", String(state.paidCurrentPage))
+      .replace("{totalPages}", String(totalPages))
+      .replace("{start}", String(startIndex + 1))
+      .replace("{end}", String(endIndex))
+      .replace("{total}", String(totalVisible));
+  }
+
+  if (dom.paidPaginationPrevBtn) {
+    dom.paidPaginationPrevBtn.disabled = state.paidCurrentPage <= 1;
+  }
+
+  if (dom.paidPaginationNextBtn) {
+    dom.paidPaginationNextBtn.disabled = state.paidCurrentPage >= totalPages;
+  }
+
+  if (dom.paidPaginationPages) {
+    dom.paidPaginationPages.innerHTML = "";
+    const pageItems = getPaginationPageNumbers(state.paidCurrentPage, totalPages);
+
+    pageItems.forEach((item) => {
+      if (item === "...") {
+        const span = document.createElement("span");
+        span.className = "pagination-ellipsis";
+        span.textContent = "…";
+        dom.paidPaginationPages.appendChild(span);
+        return;
+      }
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `btn btn-secondary btn-sm pagination-page-btn${
+        item === state.paidCurrentPage ? " is-active" : ""
+      }`;
+      btn.textContent = String(item);
+      if (item === state.paidCurrentPage) {
+        btn.setAttribute("aria-current", "page");
+      }
+      btn.addEventListener("click", () => {
+        if (state.paidCurrentPage === item) return;
+        state.paidCurrentPage = item;
+        renderPaidTable();
+        document.getElementById("paid-table-section")?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      });
+      dom.paidPaginationPages.appendChild(btn);
     });
   }
 }
@@ -1256,9 +1461,11 @@ function bindEvents() {
       dom.addRemarks.value = "";
       dom.addDate.value = record_date;
       state.currentPage = 1;
+      state.paidCurrentPage = 1;
 
       renderFilterSelects();
       renderTable();
+      renderPaidTable();
       showToast(STRINGS.msgRecordAdded, "success");
     } finally {
       dom.addSubmitBtn.disabled = false;
@@ -1411,6 +1618,29 @@ function bindEvents() {
     });
   });
 
+  // Paid Table Pagination Previous / Next Controls
+  dom.paidPaginationPrevBtn?.addEventListener("click", () => {
+    if (state.paidCurrentPage <= 1) return;
+    state.paidCurrentPage -= 1;
+    renderPaidTable();
+    document.getElementById("paid-table-section")?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  });
+
+  dom.paidPaginationNextBtn?.addEventListener("click", () => {
+    const paidRecords = getPaidRecords();
+    const totalPages = Math.max(1, Math.ceil(paidRecords.length / PAGE_SIZE));
+    if (state.paidCurrentPage >= totalPages) return;
+    state.paidCurrentPage += 1;
+    renderPaidTable();
+    document.getElementById("paid-table-section")?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  });
+
   // Column Sorting
   document.querySelectorAll(".sort-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1512,6 +1742,7 @@ function bindEvents() {
       closeEditModal();
       renderFilterSelects();
       renderTable();
+      renderPaidTable();
       showToast(STRINGS.msgRecordUpdated, "success");
     } finally {
       if (saveBtn) saveBtn.disabled = false;
