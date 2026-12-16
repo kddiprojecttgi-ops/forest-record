@@ -506,6 +506,83 @@
             </div>
           </div>
         </section>
+
+        <!-- 4. Backup & Restore (Under Options Management, Collapsed by Default) -->
+        <section id="backup-restore-section" class="surface-panel no-print" aria-labelledby="backup-heading">
+          <div id="backup-restore-header" class="collapsible-header">
+            <div class="collapsible-heading-wrap">
+              <h2 id="backup-heading" class="section-title backup-section-title">
+                <svg class="backup-title-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+                  <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+                  <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+                </svg>
+                <span data-str="backupSectionTitle">Backup နှင့် Restore</span>
+              </h2>
+              <p class="section-desc" data-str="backupSectionDesc">
+                မှတ်တမ်းများနှင့် ရွေးချယ်မှုစာရင်းများကို JSON ဖိုင်ဖြင့် သိမ်းဆည်းခြင်းနှင့် ပြန်လည်ထည့်သွင်းခြင်း
+              </p>
+            </div>
+            <button
+              type="button"
+              id="toggle-backup-btn"
+              class="btn btn-secondary btn-sm collapse-toggle-btn"
+              aria-expanded="false"
+              aria-controls="backup-restore-body"
+            >
+              <span id="toggle-backup-label" data-str="btnExpandOptions">ဖွင့်ရန်</span>
+              <svg class="collapse-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+          </div>
+
+          <div id="backup-restore-body" class="collapsible-body" hidden>
+            <div class="backup-cards-stack">
+              <div class="backup-card">
+                <p class="backup-card-desc" data-str="backupDownloadDesc">
+                  ထင်းကားမှတ်တမ်းများနှင့် ရွေးချယ်မှုစာရင်းများ (ကားနံပါတ်၊ ထင်းတော၊ ဖိုနံပါတ်) အားလုံးကို Portable JSON ဖိုင်တစ်ခုတည်းအဖြစ် ဒေါင်းလုဒ်ဆွဲ သိမ်းဆည်းနိုင်ပါသည်။
+                </p>
+                <div class="backup-card-action">
+                  <button type="button" id="backup-download-btn" class="btn btn-primary">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                      <polyline points="7 10 12 15 17 10"></polyline>
+                      <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    <span data-str="btnDownloadBackup">Backup ဖိုင် အပြည့်အစုံ ဒေါင်းလုဒ်ဆွဲမည်</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="backup-card">
+                <p class="backup-card-desc" data-str="backupRestoreDesc">
+                  ယခင်ထုတ်ယူသိမ်းဆည်းထားသော JSON backup ဖိုင်ကို ရွေးချယ်ပါ။ ထပ်နေသော မှတ်တမ်းများကို အလိုအလျောက် ကျော်သွားပါမည်။
+                </p>
+                <div class="backup-card-action">
+                  <input
+                    type="file"
+                    id="backup-restore-input"
+                    accept=".json,application/json"
+                    hidden
+                  />
+                  <button type="button" id="backup-restore-btn" class="btn btn-secondary">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                      <polyline points="17 8 12 3 7 8"></polyline>
+                      <line x1="12" y1="3" x2="12" y2="15"></line>
+                    </svg>
+                    <span data-str="btnRestoreBackup">Backup ဖိုင်မှ ပြန်လည်ထည့်သွင်းမည်</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <p class="backup-footnote" data-str="backupSupabaseNote">
+              PostgreSQL အတွက် အလိုအလျောက် Backup စနစ်များနှင့် point-in-time recovery ကို Supabase project dashboard တွင် သီးခြားစီမံခန့်ခွဲနိုင်ပါသည်။
+            </p>
+          </div>
+        </section>
       </div>
     </main>
 

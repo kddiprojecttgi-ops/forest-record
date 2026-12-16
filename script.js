@@ -135,6 +135,15 @@ const dom = {
   countForest: document.getElementById("count-forest"),
   countKiln: document.getElementById("count-kiln"),
 
+  // Backup & Restore
+  backupRestoreHeader: document.getElementById("backup-restore-header"),
+  toggleBackupBtn: document.getElementById("toggle-backup-btn"),
+  toggleBackupLabel: document.getElementById("toggle-backup-label"),
+  backupRestoreBody: document.getElementById("backup-restore-body"),
+  backupDownloadBtn: document.getElementById("backup-download-btn"),
+  backupRestoreBtn: document.getElementById("backup-restore-btn"),
+  backupRestoreInput: document.getElementById("backup-restore-input"),
+
   // Edit Modal
   editModal: document.getElementById("edit-modal"),
   editForm: document.getElementById("edit-record-form"),
@@ -481,6 +490,243 @@ async function deleteOption(category, id) {
 
   state.options[category] = state.options[category].filter((opt) => String(opt.id) !== String(id));
   saveToLocalStorage();
+}
+
+// =============================================================================
+// Backup & Restore (JSON Export / Import with Duplicate Skipping)
+// =============================================================================
+
+function getRecordContentKey(rec) {
+  return [
+    (rec?.record_date || "").toString().trim(),
+    (rec?.truck_number || "").toString().trim(),
+    (rec?.wood_forest || "").toString().trim(),
+    (rec?.kiln_number || "").toString().trim(),
+    (rec?.remarks || "").toString().trim(),
+  ].join("\u0001");
+}
+
+function handleDownloadBackup() {
+  const payload = {
+    app: "forest-record",
+    version: 1,
+    exported_at: new Date().toISOString(),
+    records: state.records,
+    options: {
+      truck: state.options.truck,
+      forest: state.options.forest,
+      kiln: state.options.kiln,
+    },
+  };
+
+  const json = JSON.stringify(payload, null, 2);
+  const blob = new Blob([json], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `forest-record-backup-${getTodayISO()}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast(STRINGS.msgBackupDownloaded, "success");
+}
+
+async function handleRestoreBackupFile(file) {
+  if (!file) return;
+
+  let parsed;
+  try {
+    const rawText = await file.text();
+    parsed = JSON.parse(rawText);
+  } catch {
+    showToast(STRINGS.msgBackupInvalidFile, "error");
+    return;
+  }
+
+  if (!parsed || typeof parsed !== "object") {
+    showToast(STRINGS.msgBackupInvalidFile, "error");
+    return;
+  }
+
+  const hasValidRecords = Array.isArray(parsed.records);
+  const hasValidOptions = parsed.options && typeof parsed.options === "object";
+  if (!hasValidRecords && !hasValidOptions) {
+    showToast(STRINGS.msgBackupInvalidFile, "error");
+    return;
+  }
+
+  let optionsAdded = 0;
+  let recordsAdded = 0;
+  let skippedCount = 0;
+
+  // 1. Restore Dropdown Options (skip duplicates by category + case-insensitive value)
+  const optionCategories = ["truck", "forest", "kiln"];
+  const newOptionsToInsert = [];
+
+  optionCategories.forEach((cat) => {
+    const incomingList = Array.isArray(parsed.options?.[cat]) ? parsed.options[cat] : [];
+    const existingValues = new Set(
+      state.options[cat].map((opt) => (opt?.value || "").toString().trim().toLowerCase())
+    );
+
+    incomingList.forEach((item) => {
+      const val = (typeof item === "string" ? item : item?.value || "").toString().trim();
+      if (!val) return;
+      const key = val.toLowerCase();
+      if (existingValues.has(key)) {
+        skippedCount += 1;
+        return;
+      }
+      existingValues.add(key);
+      newOptionsToInsert.push({ category: cat, value: val });
+    });
+  });
+
+  // 2. Restore Records (skip duplicates by existing id or exact normalized content)
+  const incomingRecords = hasValidRecords ? parsed.records : [];
+  const existingRecordIds = new Set(
+    state.records.filter((r) => r?.id !== undefined && r?.id !== null).map((r) => String(r.id))
+  );
+  const existingRecordKeys = new Set(state.records.map(getRecordContentKey));
+  const newRecordsToInsert = [];
+
+  incomingRecords.forEach((rec) => {
+    if (!rec || typeof rec !== "object") return;
+    const record_date = (rec.record_date || "").toString().trim();
+    const truck_number = (rec.truck_number || "").toString().trim();
+    const wood_forest = (rec.wood_forest || "").toString().trim();
+    const kiln_number = (rec.kiln_number || "").toString().trim();
+    const remarks = (rec.remarks || "").toString().trim();
+
+    if (!record_date || !truck_number || !wood_forest || !kiln_number) {
+      return;
+    }
+
+    const normalized = { record_date, truck_number, wood_forest, kiln_number, remarks };
+    const hasIdMatch =
+      rec.id !== undefined && rec.id !== null && existingRecordIds.has(String(rec.id));
+    const contentKey = getRecordContentKey(normalized);
+
+    if (hasIdMatch || existingRecordKeys.has(contentKey)) {
+      skippedCount += 1;
+      return;
+    }
+
+    if (rec.id !== undefined && rec.id !== null) {
+      existingRecordIds.add(String(rec.id));
+    }
+    existingRecordKeys.add(contentKey);
+    newRecordsToInsert.push(normalized);
+  });
+
+  // 3. Persist new options and records to Supabase or LocalStorage
+  if (state.storageMode === "supabase") {
+    try {
+      if (newOptionsToInsert.length > 0) {
+        const insertedOpts = await supabaseRequest(TABLES.options, {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: newOptionsToInsert,
+        });
+        const optRows = Array.isArray(insertedOpts) ? insertedOpts : [];
+        optRows.forEach((row) => {
+          if (row && state.options[row.category]) {
+            state.options[row.category].push({
+              id: row.id,
+              category: row.category,
+              value: row.value,
+            });
+            optionsAdded += 1;
+          }
+        });
+      }
+
+      if (newRecordsToInsert.length > 0) {
+        const chunkSize = 100;
+        for (let i = 0; i < newRecordsToInsert.length; i += chunkSize) {
+          const chunk = newRecordsToInsert.slice(i, i + chunkSize);
+          const insertedRecs = await supabaseRequest(TABLES.records, {
+            method: "POST",
+            headers: { Prefer: "return=representation" },
+            body: chunk,
+          });
+          const recRows = Array.isArray(insertedRecs) ? insertedRecs : [];
+          recRows.forEach((row) => {
+            if (row) {
+              state.records.push(row);
+              recordsAdded += 1;
+            }
+          });
+        }
+      }
+
+      saveToLocalStorage();
+    } catch (err) {
+      console.error("Supabase restore failed:", err);
+      showToast(STRINGS.syncErrorSave, "error");
+      return;
+    }
+  } else {
+    let allOptions = [
+      ...state.options.truck,
+      ...state.options.forest,
+      ...state.options.kiln,
+    ];
+    newOptionsToInsert.forEach((opt) => {
+      const localOpt = {
+        id: getNextSequentialId(allOptions),
+        category: opt.category,
+        value: opt.value,
+      };
+      allOptions.push(localOpt);
+      state.options[opt.category].push(localOpt);
+      optionsAdded += 1;
+    });
+
+    newRecordsToInsert.forEach((rec) => {
+      const localRec = {
+        id: getNextSequentialId(state.records),
+        ...rec,
+        created_at: new Date().toISOString(),
+      };
+      state.records.push(localRec);
+      recordsAdded += 1;
+    });
+
+    saveToLocalStorage();
+  }
+
+  // Keep records sorted newest-first after restore
+  state.records.sort((a, b) => {
+    const dateA = (a.record_date || "").toString();
+    const dateB = (b.record_date || "").toString();
+    if (dateA !== dateB) return dateB.localeCompare(dateA);
+    const timeA = (a.created_at || "").toString();
+    const timeB = (b.created_at || "").toString();
+    return timeB.localeCompare(timeA);
+  });
+
+  state.currentPage = 1;
+  state.paidCurrentPage = 1;
+  renderAll();
+
+  if (recordsAdded === 0 && optionsAdded === 0) {
+    showToast(
+      STRINGS.msgBackupAllDuplicates.replace("{skipped}", String(skippedCount)),
+      "info"
+    );
+  } else {
+    showToast(
+      STRINGS.msgBackupRestored
+        .replace("{recordsAdded}", String(recordsAdded))
+        .replace("{optionsAdded}", String(optionsAdded))
+        .replace("{skipped}", String(skippedCount)),
+      "success"
+    );
+  }
 }
 
 // =============================================================================
@@ -1674,6 +1920,40 @@ function bindEvents() {
   };
 
   dom.manageOptionsHeader?.addEventListener("click", toggleOptionsPanel);
+
+  // Backup & Restore Collapsible Panel Toggle (Collapsed by Default)
+  const toggleBackupPanel = () => {
+    if (!dom.backupRestoreBody || !dom.toggleBackupBtn) return;
+    const willExpand = dom.backupRestoreBody.hidden;
+    dom.backupRestoreBody.hidden = !willExpand;
+    dom.toggleBackupBtn.setAttribute("aria-expanded", String(willExpand));
+    if (dom.toggleBackupLabel) {
+      dom.toggleBackupLabel.textContent = willExpand
+        ? STRINGS.btnCollapseOptions
+        : STRINGS.btnExpandOptions;
+    }
+  };
+
+  dom.backupRestoreHeader?.addEventListener("click", toggleBackupPanel);
+
+  // Backup & Restore Actions
+  dom.backupDownloadBtn?.addEventListener("click", handleDownloadBackup);
+  dom.backupRestoreBtn?.addEventListener("click", () => {
+    dom.backupRestoreInput?.click();
+  });
+  dom.backupRestoreInput?.addEventListener("change", async (e) => {
+    const input = e.target;
+    const file = input?.files?.[0];
+    if (!file) return;
+
+    if (dom.backupRestoreBtn) dom.backupRestoreBtn.disabled = true;
+    try {
+      await handleRestoreBackupFile(file);
+    } finally {
+      if (dom.backupRestoreBtn) dom.backupRestoreBtn.disabled = false;
+      input.value = "";
+    }
+  });
 
   // Dropdown Options Management Forms (Under Table)
   document.querySelectorAll(".option-add-form").forEach((form) => {

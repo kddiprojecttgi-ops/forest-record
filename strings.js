@@ -100,6 +100,15 @@ export const STRINGS = {
   optionEmptyList: "စာရင်းမရှိသေးပါ",
   optionCountSuffix: "ခု",
 
+  // Backup & Restore Section
+  backupSectionTitle: "Backup နှင့် Restore",
+  backupSectionDesc: "မှတ်တမ်းများနှင့် ရွေးချယ်မှုစာရင်းများကို JSON ဖိုင်ဖြင့် သိမ်းဆည်းခြင်းနှင့် ပြန်လည်ထည့်သွင်းခြင်း",
+  backupDownloadDesc: "ထင်းကားမှတ်တမ်းများနှင့် ရွေးချယ်မှုစာရင်းများ (ကားနံပါတ်၊ ထင်းတော၊ ဖိုနံပါတ်) အားလုံးကို Portable JSON ဖိုင်တစ်ခုတည်းအဖြစ် ဒေါင်းလုဒ်ဆွဲ သိမ်းဆည်းနိုင်ပါသည်။",
+  btnDownloadBackup: "Backup ဖိုင် အပြည့်အစုံ ဒေါင်းလုဒ်ဆွဲမည်",
+  backupRestoreDesc: "ယခင်ထုတ်ယူသိမ်းဆည်းထားသော JSON backup ဖိုင်ကို ရွေးချယ်ပါ။ ထပ်နေသော မှတ်တမ်းများကို အလိုအလျောက် ကျော်သွားပါမည်။",
+  btnRestoreBackup: "Backup ဖိုင်မှ ပြန်လည်ထည့်သွင်းမည်",
+  backupSupabaseNote: "PostgreSQL အတွက် အလိုအလျောက် Backup စနစ်များနှင့် point-in-time recovery ကို Supabase project dashboard တွင် သီးခြားစီမံခန့်ခွဲနိုင်ပါသည်။",
+
   // Edit Record Modal
   editModalTitle: "မှတ်တမ်း ပြင်ဆင်ရန်",
   btnSaveChanges: "ပြင်ဆင်ချက် သိမ်းမည်",
@@ -127,6 +136,11 @@ export const STRINGS = {
   msgFillRequiredFields: "ကျေးဇူးပြု၍ ရက်စွဲ၊ ကားနံပါတ်၊ ထင်းတောနှင့် ဖိုနံပါတ်တို့ကို ပြည့်စုံစွာ ရွေးချယ်ပါ။",
   msgEnterOptionValue: "ကျေးဇူးပြု၍ ထည့်သွင်းလိုသော စာသားကို ရိုက်ထည့်ပါ။",
   msgDuplicateOption: "\"{value}\" သည် စာရင်းထဲတွင် ရှိပြီးသား ဖြစ်ပါသည်။",
+  msgBackupDownloaded: "Backup ဖိုင်ကို အောင်မြင်စွာ ဒေါင်းလုဒ်ဆွဲပြီးပါပြီ။",
+  msgBackupRestored: "ပြန်လည်ထည့်သွင်းပြီးပါပြီ (မှတ်တမ်း {recordsAdded} ခု၊ စာရင်း {optionsAdded} ခု ထည့်သွင်းပြီး၊ ထပ်နေသော {skipped} ခု ကျော်ခဲ့သည်)။",
+  msgBackupAllDuplicates: "Backup ဖိုင်ထဲမှ အချက်အလက်အားလုံး ရှိပြီးသားဖြစ်၍ ထပ်မံထည့်သွင်းစရာ မလိုပါ ({skipped} ခု ကျော်ခဲ့သည်)။",
+  msgBackupInvalidFile: "ရွေးချယ်ထားသော JSON backup ဖိုင် ပုံစံ မမှန်ကန်ပါ။",
+  msgBackupRestoring: "Backup ဖိုင်မှ ပြန်လည်ထည့်သွင်းနေပါသည်...",
 
   // Supabase Connection / Sync Notices
   syncLocalFallbackNotice: "Supabase ဇယားများ (forest_records, forest_dropdown_options) မတွေ့ရသေးပါ သို့မဟုတ် ချိတ်ဆက်ခွင့် မရှိသေးပါ။ လက်ရှိတွင် Browser Local Storage ဖြင့် ယာယီသိမ်းဆည်းထားပါသည်။",

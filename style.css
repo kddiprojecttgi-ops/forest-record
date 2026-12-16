@@ -1078,6 +1078,58 @@ input[type="date"].form-control {
 }
 
 /* ==========================================================================
+   Backup & Restore Section (Under Options Management, Collapsible)
+   ========================================================================== */
+
+.backup-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.backup-title-icon {
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.backup-cards-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.backup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+
+.backup-card-desc {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.backup-card-action {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.backup-footnote {
+  margin: 16px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+/* ==========================================================================
    Modals (Edit & Delete Confirmation)
    ========================================================================== */
 
