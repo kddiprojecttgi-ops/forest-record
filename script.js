@@ -28,6 +28,11 @@ const LOCAL_STORAGE_KEYS = {
 };
 
 const PAGE_SIZE = 50;
+const REMARKS_DEBOUNCE_MS = 120;
+const NATURAL_COLLATOR = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+});
 
 // =============================================================================
 // Application State
@@ -81,7 +86,8 @@ const dom = {
   addSubmitBtn: document.getElementById("add-record-submit"),
 
   // Table & Filters
-  tableScrollWrap: document.querySelector(".table-scroll-wrap"),
+  recordsSection: document.getElementById("records-table-section"),
+  paidSection: document.getElementById("paid-table-section"),
   recordsTbody: document.getElementById("records-tbody"),
   recordsCountSummary: document.getElementById("records-count-summary"),
   clearFiltersBtn: document.getElementById("clear-filters-btn"),
@@ -700,14 +706,7 @@ async function handleRestoreBackupFile(file) {
   }
 
   // Keep records sorted newest-first after restore
-  state.records.sort((a, b) => {
-    const dateA = (a.record_date || "").toString();
-    const dateB = (b.record_date || "").toString();
-    if (dateA !== dateB) return dateB.localeCompare(dateA);
-    const timeA = (a.created_at || "").toString();
-    const timeB = (b.created_at || "").toString();
-    return timeB.localeCompare(timeA);
-  });
+  state.records.sort(compareRecordsByDateDesc);
 
   state.currentPage = 1;
   state.paidCurrentPage = 1;
@@ -732,6 +731,17 @@ async function handleRestoreBackupFile(file) {
 // =============================================================================
 // Filtering & Sorting
 // =============================================================================
+
+function compareRecordsByDateDesc(a, b) {
+  const dateA = (a.record_date || "").toString();
+  const dateB = (b.record_date || "").toString();
+  if (dateA !== dateB) {
+    return dateB.localeCompare(dateA);
+  }
+  const timeA = (a.created_at || "").toString();
+  const timeB = (b.created_at || "").toString();
+  return timeB.localeCompare(timeA);
+}
 
 function getFilteredAndSortedRecords() {
   const fDate = state.filters.date;
@@ -758,21 +768,14 @@ function getFilteredAndSortedRecords() {
   const { column, direction } = state.sort;
   const multiplier = direction === "asc" ? 1 : -1;
 
+  if (column === "record_date") {
+    return filtered.sort((a, b) => compareRecordsByDateDesc(a, b) * -multiplier);
+  }
+
   return filtered.sort((a, b) => {
     const valA = (a[column] || "").toString();
     const valB = (b[column] || "").toString();
-
-    if (column === "record_date") {
-      if (valA !== valB) {
-        return valA.localeCompare(valB) * multiplier;
-      }
-      // Secondary sort by created_at when dates match
-      const timeA = (a.created_at || "").toString();
-      const timeB = (b.created_at || "").toString();
-      return timeA.localeCompare(timeB) * multiplier;
-    }
-
-    return valA.localeCompare(valB, undefined, { numeric: true, sensitivity: "base" }) * multiplier;
+    return NATURAL_COLLATOR.compare(valA, valB) * multiplier;
   });
 }
 
@@ -803,10 +806,7 @@ function renderAll() {
 
 function sortOptionsAscending(items) {
   return [...items].sort((a, b) =>
-    (a?.value || "").localeCompare(b?.value || "", undefined, {
-      numeric: true,
-      sensitivity: "base",
-    })
+    NATURAL_COLLATOR.compare(a?.value || "", b?.value || "")
   );
 }
 
@@ -815,31 +815,33 @@ function populateSelectElement(selectEl, items, placeholderText, preserveValue, 
 
   const sortedItems = sortOptionsAscending(items);
   const currentValue = preserveValue ? selectEl.value : "";
-  selectEl.innerHTML = "";
+  const fragment = document.createDocumentFragment();
 
   const placeholderOpt = document.createElement("option");
   placeholderOpt.value = "";
   placeholderOpt.textContent = placeholderText;
-  selectEl.appendChild(placeholderOpt);
+  fragment.appendChild(placeholderOpt);
 
-  const values = sortedItems.map((item) => item.value);
-  if (extraValue && !values.includes(extraValue)) {
+  const values = new Set(sortedItems.map((item) => item.value));
+  if (extraValue && !values.has(extraValue)) {
     const legacyOpt = document.createElement("option");
     legacyOpt.value = extraValue;
     legacyOpt.textContent = extraValue;
-    selectEl.appendChild(legacyOpt);
+    fragment.appendChild(legacyOpt);
   }
 
   sortedItems.forEach((item) => {
     const opt = document.createElement("option");
     opt.value = item.value;
     opt.textContent = item.value;
-    selectEl.appendChild(opt);
+    fragment.appendChild(opt);
   });
+
+  selectEl.replaceChildren(fragment);
 
   if (extraValue) {
     selectEl.value = extraValue;
-  } else if (preserveValue && values.includes(currentValue)) {
+  } else if (preserveValue && values.has(currentValue)) {
     selectEl.value = currentValue;
   }
 }
@@ -939,7 +941,7 @@ function populateMultiFilter(filterKey, entries) {
     }
   }
 
-  cfg.menuEl.innerHTML = "";
+  const fragment = document.createDocumentFragment();
 
   const allLabel = document.createElement("label");
   allLabel.className = "multi-filter-option is-all";
@@ -953,7 +955,7 @@ function populateMultiFilter(filterKey, entries) {
 
   allLabel.appendChild(allCheckbox);
   allLabel.appendChild(allText);
-  cfg.menuEl.appendChild(allLabel);
+  fragment.appendChild(allLabel);
 
   const itemCheckboxes = [];
 
@@ -972,7 +974,7 @@ function populateMultiFilter(filterKey, entries) {
     const emptyDiv = document.createElement("div");
     emptyDiv.className = "multi-filter-empty";
     emptyDiv.textContent = STRINGS.filterEmptyOptions;
-    cfg.menuEl.appendChild(emptyDiv);
+    fragment.appendChild(emptyDiv);
   } else {
     entries.forEach(({ value, label }) => {
       const optLabel = document.createElement("label");
@@ -1002,10 +1004,11 @@ function populateMultiFilter(filterKey, entries) {
       itemCheckboxes.push(checkbox);
       optLabel.appendChild(checkbox);
       optLabel.appendChild(textSpan);
-      cfg.menuEl.appendChild(optLabel);
+      fragment.appendChild(optLabel);
     });
   }
 
+  cfg.menuEl.replaceChildren(fragment);
   updateMultiFilterTriggerLabel(filterKey);
 }
 
@@ -1020,7 +1023,7 @@ function renderFilterSelects() {
       if (rec[recordKey]) uniqueValues.add(rec[recordKey]);
     });
     return Array.from(uniqueValues)
-      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }))
+      .sort((a, b) => NATURAL_COLLATOR.compare(a, b))
       .map((val) => ({ value: val, label: val }));
   };
 
@@ -1044,15 +1047,15 @@ function renderOptionManagers() {
       countEl.textContent = `${items.length} ${STRINGS.optionCountSuffix}`;
     }
 
-    listEl.innerHTML = "";
-
     if (items.length === 0) {
       const emptyLi = document.createElement("li");
       emptyLi.className = "option-empty-item";
       emptyLi.textContent = STRINGS.optionEmptyList;
-      listEl.appendChild(emptyLi);
+      listEl.replaceChildren(emptyLi);
       return;
     }
+
+    const fragment = document.createDocumentFragment();
 
     items.forEach((item) => {
       const li = document.createElement("li");
@@ -1081,8 +1084,10 @@ function renderOptionManagers() {
 
       li.appendChild(span);
       li.appendChild(delBtn);
-      listEl.appendChild(li);
+      fragment.appendChild(li);
     });
+
+    listEl.replaceChildren(fragment);
   });
 }
 
@@ -1097,6 +1102,39 @@ function renderSortIndicators() {
   });
 }
 
+function createTableStateRow(colSpan, { loading = false, title = "", desc = "" }) {
+  const tr = document.createElement("tr");
+  const td = document.createElement("td");
+  td.colSpan = colSpan;
+  td.className = "table-state-cell";
+
+  const box = document.createElement("div");
+  box.className = "state-box";
+
+  if (loading) {
+    const bar = document.createElement("div");
+    bar.className = "skeleton-bar";
+    bar.style.marginBottom = "10px";
+    box.appendChild(bar);
+  } else if (title) {
+    const titleEl = document.createElement("p");
+    titleEl.className = "state-title";
+    titleEl.textContent = title;
+    box.appendChild(titleEl);
+  }
+
+  if (desc) {
+    const descEl = document.createElement("p");
+    descEl.className = "state-desc";
+    descEl.textContent = desc;
+    box.appendChild(descEl);
+  }
+
+  td.appendChild(box);
+  tr.appendChild(td);
+  return tr;
+}
+
 function renderTable() {
   if (!dom.recordsTbody) return;
 
@@ -1105,16 +1143,9 @@ function renderTable() {
   if (dom.inlineClearFiltersBtn) dom.inlineClearFiltersBtn.hidden = !filtersActive;
 
   if (state.isLoading) {
-    dom.recordsTbody.innerHTML = `
-      <tr>
-        <td colspan="7" class="table-state-cell">
-          <div class="state-box">
-            <div class="skeleton-bar" style="margin-bottom: 10px;"></div>
-            <p class="state-desc">${escapeHtml(STRINGS.loadingRecordsText)}</p>
-          </div>
-        </td>
-      </tr>
-    `;
+    dom.recordsTbody.replaceChildren(
+      createTableStateRow(7, { loading: true, desc: STRINGS.loadingRecordsText })
+    );
     if (dom.recordsCountSummary) dom.recordsCountSummary.textContent = "";
     if (dom.tablePagination) dom.tablePagination.hidden = true;
     return;
@@ -1128,33 +1159,14 @@ function renderTable() {
       .replace("{filtered}", String(visibleRecords.length));
   }
 
-  dom.recordsTbody.innerHTML = "";
-
   if (visibleRecords.length === 0) {
     if (dom.tablePagination) dom.tablePagination.hidden = true;
-    const tr = document.createElement("tr");
-    const td = document.createElement("td");
-    td.colSpan = 7;
-    td.className = "table-state-cell";
-
-    const box = document.createElement("div");
-    box.className = "state-box";
-
-    const title = document.createElement("p");
-    title.className = "state-title";
-    title.textContent =
-      state.records.length === 0 ? STRINGS.emptyStateTitle : STRINGS.filteredEmptyTitle;
-
-    const desc = document.createElement("p");
-    desc.className = "state-desc";
-    desc.textContent =
-      state.records.length === 0 ? STRINGS.emptyStateDesc : STRINGS.filteredEmptyDesc;
-
-    box.appendChild(title);
-    box.appendChild(desc);
-    td.appendChild(box);
-    tr.appendChild(td);
-    dom.recordsTbody.appendChild(tr);
+    dom.recordsTbody.replaceChildren(
+      createTableStateRow(7, {
+        title: state.records.length === 0 ? STRINGS.emptyStateTitle : STRINGS.filteredEmptyTitle,
+        desc: state.records.length === 0 ? STRINGS.emptyStateDesc : STRINGS.filteredEmptyDesc,
+      })
+    );
     return;
   }
 
@@ -1261,7 +1273,7 @@ function renderTable() {
     fragment.appendChild(tr);
   });
 
-  dom.recordsTbody.appendChild(fragment);
+  dom.recordsTbody.replaceChildren(fragment);
 }
 
 function getPaginationPageNumbers(currentPage, totalPages) {
@@ -1283,107 +1295,115 @@ function getPaginationPageNumbers(currentPage, totalPages) {
   return pages;
 }
 
-function renderPagination(totalVisible, totalPages, startIndex, endIndex) {
-  if (!dom.tablePagination) return;
+function renderPaginationBar({
+  containerEl,
+  infoEl,
+  prevBtn,
+  nextBtn,
+  pagesEl,
+  currentPage,
+  totalVisible,
+  totalPages,
+  startIndex,
+  endIndex,
+  hideWhenPrinting = false,
+  onSelectPage,
+}) {
+  if (!containerEl) return;
 
-  if (state.isPrinting || totalVisible <= PAGE_SIZE) {
-    dom.tablePagination.hidden = true;
+  if ((hideWhenPrinting && state.isPrinting) || totalVisible <= PAGE_SIZE) {
+    containerEl.hidden = true;
     return;
   }
 
-  dom.tablePagination.hidden = false;
+  containerEl.hidden = false;
 
-  if (dom.paginationInfo) {
-    dom.paginationInfo.textContent = STRINGS.paginationInfoTemplate
-      .replace("{page}", String(state.currentPage))
+  if (infoEl) {
+    infoEl.textContent = STRINGS.paginationInfoTemplate
+      .replace("{page}", String(currentPage))
       .replace("{totalPages}", String(totalPages))
       .replace("{start}", String(startIndex + 1))
       .replace("{end}", String(endIndex))
       .replace("{total}", String(totalVisible));
   }
 
-  if (dom.paginationPrevBtn) {
-    dom.paginationPrevBtn.disabled = state.currentPage <= 1;
-  }
+  if (prevBtn) prevBtn.disabled = currentPage <= 1;
+  if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
 
-  if (dom.paginationNextBtn) {
-    dom.paginationNextBtn.disabled = state.currentPage >= totalPages;
-  }
+  if (!pagesEl) return;
+  const fragment = document.createDocumentFragment();
+  const pageItems = getPaginationPageNumbers(currentPage, totalPages);
 
-  if (dom.paginationPages) {
-    dom.paginationPages.innerHTML = "";
-    const pageItems = getPaginationPageNumbers(state.currentPage, totalPages);
+  pageItems.forEach((item) => {
+    if (item === "...") {
+      const span = document.createElement("span");
+      span.className = "pagination-ellipsis";
+      span.textContent = "…";
+      fragment.appendChild(span);
+      return;
+    }
 
-    pageItems.forEach((item) => {
-      if (item === "...") {
-        const span = document.createElement("span");
-        span.className = "pagination-ellipsis";
-        span.textContent = "…";
-        dom.paginationPages.appendChild(span);
-        return;
-      }
-
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = `btn btn-secondary btn-sm pagination-page-btn${
-        item === state.currentPage ? " is-active" : ""
-      }`;
-      btn.textContent = String(item);
-      if (item === state.currentPage) {
-        btn.setAttribute("aria-current", "page");
-      }
-      btn.addEventListener("click", () => {
-        if (state.currentPage === item) return;
-        state.currentPage = item;
-        renderTable();
-        document.getElementById("records-table-section")?.scrollIntoView({
-          behavior: "smooth",
-          block: "start",
-        });
-      });
-      dom.paginationPages.appendChild(btn);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `btn btn-secondary btn-sm pagination-page-btn${
+      item === currentPage ? " is-active" : ""
+    }`;
+    btn.textContent = String(item);
+    if (item === currentPage) {
+      btn.setAttribute("aria-current", "page");
+    }
+    btn.addEventListener("click", () => {
+      if (currentPage === item) return;
+      onSelectPage(item);
     });
-  }
+    fragment.appendChild(btn);
+  });
+
+  pagesEl.replaceChildren(fragment);
+}
+
+function renderPagination(totalVisible, totalPages, startIndex, endIndex) {
+  renderPaginationBar({
+    containerEl: dom.tablePagination,
+    infoEl: dom.paginationInfo,
+    prevBtn: dom.paginationPrevBtn,
+    nextBtn: dom.paginationNextBtn,
+    pagesEl: dom.paginationPages,
+    currentPage: state.currentPage,
+    totalVisible,
+    totalPages,
+    startIndex,
+    endIndex,
+    hideWhenPrinting: true,
+    onSelectPage: (page) => {
+      state.currentPage = page;
+      renderTable();
+      dom.recordsSection?.scrollIntoView({ behavior: "smooth", block: "start" });
+    },
+  });
 }
 
 function getPaidRecords() {
-  const paid = state.records.filter((rec) => {
-    const rem = (rec.remarks || "").trim();
-    return rem.startsWith("ရှင်းပြီး") || rem.includes("ရှင်ပြီး");
-  });
-
-  return paid.sort((a, b) => {
-    const dateA = (a.record_date || "").toString();
-    const dateB = (b.record_date || "").toString();
-    if (dateA !== dateB) {
-      return dateB.localeCompare(dateA);
-    }
-    const timeA = (a.created_at || "").toString();
-    const timeB = (b.created_at || "").toString();
-    return timeB.localeCompare(timeA);
-  });
+  return state.records
+    .filter((rec) => {
+      const rem = (rec.remarks || "").trim();
+      return rem.startsWith("ရှင်းပြီး") || rem.includes("ရှင်ပြီး");
+    })
+    .sort(compareRecordsByDateDesc);
 }
 
 function renderPaidTable() {
   if (!dom.paidRecordsTbody) return;
 
   if (state.isLoading) {
-    dom.paidRecordsTbody.innerHTML = `
-      <tr>
-        <td colspan="4" class="table-state-cell">
-          <div class="state-box">
-            <div class="skeleton-bar" style="margin-bottom: 10px;"></div>
-            <p class="state-desc">${escapeHtml(STRINGS.loadingRecordsText)}</p>
-          </div>
-        </td>
-      </tr>
-    `;
+    dom.paidRecordsTbody.replaceChildren(
+      createTableStateRow(4, { loading: true, desc: STRINGS.loadingRecordsText })
+    );
     if (dom.paidCountSummary) dom.paidCountSummary.textContent = "";
     if (dom.paidTablePagination) dom.paidTablePagination.hidden = true;
     return;
   }
 
-  // Filter records where remarks start with "ရှင်းပြီး" or contain "ရှင်ပြီး"
   const paidRecords = getPaidRecords();
 
   if (dom.paidCountSummary) {
@@ -1392,31 +1412,14 @@ function renderPaidTable() {
       .replace("{filtered}", String(paidRecords.length));
   }
 
-  dom.paidRecordsTbody.innerHTML = "";
-
   if (paidRecords.length === 0) {
     if (dom.paidTablePagination) dom.paidTablePagination.hidden = true;
-    const tr = document.createElement("tr");
-    const td = document.createElement("td");
-    td.colSpan = 4;
-    td.className = "table-state-cell";
-
-    const box = document.createElement("div");
-    box.className = "state-box";
-
-    const title = document.createElement("p");
-    title.className = "state-title";
-    title.textContent = STRINGS.emptyStateTitle;
-
-    const desc = document.createElement("p");
-    desc.className = "state-desc";
-    desc.textContent = "ငွေရှင်းပြီး (ရှင်းပြီး / ရှင်ပြီး) မှတ်တမ်း မရှိသေးပါ။";
-
-    box.appendChild(title);
-    box.appendChild(desc);
-    td.appendChild(box);
-    tr.appendChild(td);
-    dom.paidRecordsTbody.appendChild(tr);
+    dom.paidRecordsTbody.replaceChildren(
+      createTableStateRow(4, {
+        title: STRINGS.emptyStateTitle,
+        desc: "ငွေရှင်းပြီး (ရှင်းပြီး / ရှင်ပြီး) မှတ်တမ်း မရှိသေးပါ။",
+      })
+    );
     return;
   }
 
@@ -1439,25 +1442,21 @@ function renderPaidTable() {
   pageRecords.forEach((record, index) => {
     const tr = document.createElement("tr");
 
-    // 0. No
     const tdNo = document.createElement("td");
     tdNo.className = "tabular-cell col-no";
     tdNo.setAttribute("data-label", STRINGS.colNo);
     tdNo.textContent = String(startIndex + index + 1);
 
-    // 1. Date
     const tdDate = document.createElement("td");
     tdDate.className = "tabular-cell col-date";
     tdDate.setAttribute("data-label", STRINGS.colDate);
     tdDate.textContent = formatDisplayDate(record.record_date);
 
-    // 2. Forest
     const tdForest = document.createElement("td");
     tdForest.className = "col-forest";
     tdForest.setAttribute("data-label", STRINGS.colForest);
     tdForest.textContent = record.wood_forest || "";
 
-    // 3. Remarks
     const tdRemarks = document.createElement("td");
     tdRemarks.className = "col-remarks remarks-text";
     tdRemarks.setAttribute("data-label", STRINGS.colRemarks);
@@ -1471,70 +1470,27 @@ function renderPaidTable() {
     fragment.appendChild(tr);
   });
 
-  dom.paidRecordsTbody.appendChild(fragment);
+  dom.paidRecordsTbody.replaceChildren(fragment);
 }
 
 function renderPaidPagination(totalVisible, totalPages, startIndex, endIndex) {
-  if (!dom.paidTablePagination) return;
-
-  if (totalVisible <= PAGE_SIZE) {
-    dom.paidTablePagination.hidden = true;
-    return;
-  }
-
-  dom.paidTablePagination.hidden = false;
-
-  if (dom.paidPaginationInfo) {
-    dom.paidPaginationInfo.textContent = STRINGS.paginationInfoTemplate
-      .replace("{page}", String(state.paidCurrentPage))
-      .replace("{totalPages}", String(totalPages))
-      .replace("{start}", String(startIndex + 1))
-      .replace("{end}", String(endIndex))
-      .replace("{total}", String(totalVisible));
-  }
-
-  if (dom.paidPaginationPrevBtn) {
-    dom.paidPaginationPrevBtn.disabled = state.paidCurrentPage <= 1;
-  }
-
-  if (dom.paidPaginationNextBtn) {
-    dom.paidPaginationNextBtn.disabled = state.paidCurrentPage >= totalPages;
-  }
-
-  if (dom.paidPaginationPages) {
-    dom.paidPaginationPages.innerHTML = "";
-    const pageItems = getPaginationPageNumbers(state.paidCurrentPage, totalPages);
-
-    pageItems.forEach((item) => {
-      if (item === "...") {
-        const span = document.createElement("span");
-        span.className = "pagination-ellipsis";
-        span.textContent = "…";
-        dom.paidPaginationPages.appendChild(span);
-        return;
-      }
-
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = `btn btn-secondary btn-sm pagination-page-btn${
-        item === state.paidCurrentPage ? " is-active" : ""
-      }`;
-      btn.textContent = String(item);
-      if (item === state.paidCurrentPage) {
-        btn.setAttribute("aria-current", "page");
-      }
-      btn.addEventListener("click", () => {
-        if (state.paidCurrentPage === item) return;
-        state.paidCurrentPage = item;
-        renderPaidTable();
-        document.getElementById("paid-table-section")?.scrollIntoView({
-          behavior: "smooth",
-          block: "start",
-        });
-      });
-      dom.paidPaginationPages.appendChild(btn);
-    });
-  }
+  renderPaginationBar({
+    containerEl: dom.paidTablePagination,
+    infoEl: dom.paidPaginationInfo,
+    prevBtn: dom.paidPaginationPrevBtn,
+    nextBtn: dom.paidPaginationNextBtn,
+    pagesEl: dom.paidPaginationPages,
+    currentPage: state.paidCurrentPage,
+    totalVisible,
+    totalPages,
+    startIndex,
+    endIndex,
+    onSelectPage: (page) => {
+      state.paidCurrentPage = page;
+      renderPaidTable();
+      dom.paidSection?.scrollIntoView({ behavior: "smooth", block: "start" });
+    },
+  });
 }
 
 // =============================================================================
@@ -1642,23 +1598,12 @@ function preparePrintReport() {
 }
 
 function handlePrintPdf() {
-  state.isPrinting = true;
-  preparePrintReport();
-  renderTable();
   window.print();
-  state.isPrinting = false;
-  renderTable();
 }
 
 // =============================================================================
 // Helpers & Notifications
 // =============================================================================
-
-function escapeHtml(text) {
-  const div = document.createElement("div");
-  div.textContent = text;
-  return div.innerHTML;
-}
 
 function showToast(message, type = "info") {
   if (!dom.toastContainer) return;
@@ -1777,11 +1722,15 @@ function bindEvents() {
     true
   );
 
-  // Remarks Column Textbox Search Filter
+  // Remarks Column Textbox Search Filter (debounced for faster typing response)
+  let remarksDebounceTimer = null;
   dom.filterRemarks?.addEventListener("input", () => {
-    state.filters.remarks = dom.filterRemarks.value || "";
-    state.currentPage = 1;
-    renderTable();
+    clearTimeout(remarksDebounceTimer);
+    remarksDebounceTimer = setTimeout(() => {
+      state.filters.remarks = dom.filterRemarks.value || "";
+      state.currentPage = 1;
+      renderTable();
+    }, REMARKS_DEBOUNCE_MS);
   });
 
   // Date Range Filters (Start Date & End Date)
@@ -1847,10 +1796,7 @@ function bindEvents() {
     if (state.currentPage <= 1) return;
     state.currentPage -= 1;
     renderTable();
-    document.getElementById("records-table-section")?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
+    dom.recordsSection?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
   dom.paginationNextBtn?.addEventListener("click", () => {
@@ -1858,10 +1804,7 @@ function bindEvents() {
     if (state.currentPage >= totalPages) return;
     state.currentPage += 1;
     renderTable();
-    document.getElementById("records-table-section")?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
+    dom.recordsSection?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
   // Paid Table Pagination Previous / Next Controls
@@ -1869,22 +1812,15 @@ function bindEvents() {
     if (state.paidCurrentPage <= 1) return;
     state.paidCurrentPage -= 1;
     renderPaidTable();
-    document.getElementById("paid-table-section")?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
+    dom.paidSection?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
   dom.paidPaginationNextBtn?.addEventListener("click", () => {
-    const paidRecords = getPaidRecords();
-    const totalPages = Math.max(1, Math.ceil(paidRecords.length / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(getPaidRecords().length / PAGE_SIZE));
     if (state.paidCurrentPage >= totalPages) return;
     state.paidCurrentPage += 1;
     renderPaidTable();
-    document.getElementById("paid-table-section")?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
+    dom.paidSection?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
   // Column Sorting
@@ -1906,35 +1842,33 @@ function bindEvents() {
     });
   });
 
-  // Dropdown Options Collapsible Panel Toggle (Collapsed by Default)
-  const toggleOptionsPanel = () => {
-    if (!dom.manageOptionsBody || !dom.toggleOptionsBtn) return;
-    const willExpand = dom.manageOptionsBody.hidden;
-    dom.manageOptionsBody.hidden = !willExpand;
-    dom.toggleOptionsBtn.setAttribute("aria-expanded", String(willExpand));
-    if (dom.toggleOptionsLabel) {
-      dom.toggleOptionsLabel.textContent = willExpand
-        ? STRINGS.btnCollapseOptions
-        : STRINGS.btnExpandOptions;
-    }
+  // Collapsible Panels (Collapsed by Default)
+  const bindCollapsiblePanel = (headerEl, btnEl, labelEl, bodyEl) => {
+    headerEl?.addEventListener("click", () => {
+      if (!bodyEl || !btnEl) return;
+      const willExpand = bodyEl.hidden;
+      bodyEl.hidden = !willExpand;
+      btnEl.setAttribute("aria-expanded", String(willExpand));
+      if (labelEl) {
+        labelEl.textContent = willExpand
+          ? STRINGS.btnCollapseOptions
+          : STRINGS.btnExpandOptions;
+      }
+    });
   };
 
-  dom.manageOptionsHeader?.addEventListener("click", toggleOptionsPanel);
-
-  // Backup & Restore Collapsible Panel Toggle (Collapsed by Default)
-  const toggleBackupPanel = () => {
-    if (!dom.backupRestoreBody || !dom.toggleBackupBtn) return;
-    const willExpand = dom.backupRestoreBody.hidden;
-    dom.backupRestoreBody.hidden = !willExpand;
-    dom.toggleBackupBtn.setAttribute("aria-expanded", String(willExpand));
-    if (dom.toggleBackupLabel) {
-      dom.toggleBackupLabel.textContent = willExpand
-        ? STRINGS.btnCollapseOptions
-        : STRINGS.btnExpandOptions;
-    }
-  };
-
-  dom.backupRestoreHeader?.addEventListener("click", toggleBackupPanel);
+  bindCollapsiblePanel(
+    dom.manageOptionsHeader,
+    dom.toggleOptionsBtn,
+    dom.toggleOptionsLabel,
+    dom.manageOptionsBody
+  );
+  bindCollapsiblePanel(
+    dom.backupRestoreHeader,
+    dom.toggleBackupBtn,
+    dom.toggleBackupLabel,
+    dom.backupRestoreBody
+  );
 
   // Backup & Restore Actions
   dom.backupDownloadBtn?.addEventListener("click", handleDownloadBackup);
@@ -2068,11 +2002,13 @@ function bindEvents() {
   });
   dom.tablePrintBtn?.addEventListener("click", handlePrintPdf);
   window.addEventListener("beforeprint", () => {
+    if (state.isPrinting) return;
     state.isPrinting = true;
     preparePrintReport();
     renderTable();
   });
   window.addEventListener("afterprint", () => {
+    if (!state.isPrinting) return;
     state.isPrinting = false;
     renderTable();
   });

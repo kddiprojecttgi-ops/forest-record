@@ -18,7 +18,6 @@ export const STRINGS = {
   navPaidTable: "ငွေရှင်းပြီးမှတ်တမ်း",
   navManageOptions: "စာရင်းစီမံရန်",
   bottomAddRecord: "မှတ်တမ်းအသစ် ထည့်သွင်းရန်",
-  btnBackToTop: "အပေါ်သို့",
   btnReloadPage: "ပြန်လည်စတင်မည်",
   btnPrintPdf: "PDF ထုတ်ရန်",
 
@@ -51,7 +50,6 @@ export const STRINGS = {
   paginationNext: "နောက်စာမျက်နှာ",
   paginationInfoTemplate: "စာမျက်နှာ {page} / {totalPages} ({start}–{end} / {total} ခု)",
   btnClearFilters: "စစ်ထုတ်မှု ရှင်းမည်",
-  btnSortTooltip: "အစီအစဉ်ပြောင်းရန်",
 
   // Exact Table Column Titles
   colNo: "No",
@@ -140,7 +138,6 @@ export const STRINGS = {
   msgBackupRestored: "ပြန်လည်ထည့်သွင်းပြီးပါပြီ (မှတ်တမ်း {recordsAdded} ခု၊ စာရင်း {optionsAdded} ခု ထည့်သွင်းပြီး၊ ထပ်နေသော {skipped} ခု ကျော်ခဲ့သည်)။",
   msgBackupAllDuplicates: "Backup ဖိုင်ထဲမှ အချက်အလက်အားလုံး ရှိပြီးသားဖြစ်၍ ထပ်မံထည့်သွင်းစရာ မလိုပါ ({skipped} ခု ကျော်ခဲ့သည်)။",
   msgBackupInvalidFile: "ရွေးချယ်ထားသော JSON backup ဖိုင် ပုံစံ မမှန်ကန်ပါ။",
-  msgBackupRestoring: "Backup ဖိုင်မှ ပြန်လည်ထည့်သွင်းနေပါသည်...",
 
   // Supabase Connection / Sync Notices
   syncLocalFallbackNotice: "Supabase ဇယားများ (forest_records, forest_dropdown_options) မတွေ့ရသေးပါ သို့မဟုတ် ချိတ်ဆက်ခွင့် မရှိသေးပါ။ လက်ရှိတွင် Browser Local Storage ဖြင့် ယာယီသိမ်းဆည်းထားပါသည်။",
