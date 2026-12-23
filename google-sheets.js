@@ -24,6 +24,7 @@ const OPTIONS_TAB = "Options";
 const RECORDS_HEADERS = ["id", "record_date", "truck_number", "wood_forest", "kiln_number", "remarks"];
 const OPTIONS_HEADERS = ["id", "category", "value"];
 const SPREADSHEET_ID_PATTERN = /^[a-zA-Z0-9_-]{10,}$/;
+const SHEETS_TIMEOUT_MS = 20000;
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -107,8 +108,18 @@ export function extractSpreadsheetId(rawInput) {
   return "";
 }
 
+function assertValidSpreadsheetId(rawId) {
+  const cleanId = extractSpreadsheetId(rawId);
+  if (!cleanId) {
+    throw createApiError("Invalid spreadsheet ID", 400);
+  }
+  return cleanId;
+}
+
 export function getSpreadsheetUrl(spreadsheetId) {
-  return `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/edit`;
+  const cleanId = extractSpreadsheetId(spreadsheetId);
+  if (!cleanId) return "#";
+  return `https://docs.google.com/spreadsheets/d/${encodeURIComponent(cleanId)}/edit`;
 }
 
 async function sheetsFetch(url, options = {}) {
@@ -123,41 +134,56 @@ async function sheetsFetch(url, options = {}) {
     ...(options.headers || {}),
   };
 
-  const response = await fetch(url, {
-    method: options.method || "GET",
-    headers,
-    body: options.body ? JSON.stringify(options.body) : undefined,
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), SHEETS_TIMEOUT_MS);
 
-  if (!response.ok) {
-    const errBody = await response.json().catch(() => null);
-    const errMsg = errBody?.error?.message || `Google Sheets HTTP ${response.status}`;
-    throw createApiError(errMsg, response.status);
+  try {
+    const response = await fetch(url, {
+      method: options.method || "GET",
+      headers,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => null);
+      const errMsg = errBody?.error?.message || `Google Sheets HTTP ${response.status}`;
+      throw createApiError(errMsg, response.status);
+    }
+
+    if (response.status === 204) {
+      return null;
+    }
+
+    return response.json();
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw createApiError("Google Sheets request timed out", 408);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
   }
-
-  if (response.status === 204) {
-    return null;
-  }
-
-  return response.json();
 }
 
 export async function fetchSpreadsheetMeta(spreadsheetId) {
-  const fields = "spreadsheetId,properties.title,sheets.properties(sheetId,title)";
-  const url = `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}?fields=${encodeURIComponent(fields)}`;
+  const cleanId = assertValidSpreadsheetId(spreadsheetId);
+  const fields = "spreadsheetId,properties.title,sheets.properties(sheetId,title,gridProperties.rowCount)";
+  const url = `${SHEETS_API_BASE}/${encodeURIComponent(cleanId)}?fields=${encodeURIComponent(fields)}`;
   const data = await sheetsFetch(url);
   return {
     spreadsheetId: data.spreadsheetId,
-    title: data.properties?.title || spreadsheetId,
+    title: data.properties?.title || cleanId,
     sheets: Array.isArray(data.sheets) ? data.sheets.map((s) => s.properties).filter(Boolean) : [],
   };
 }
 
 export async function createBackupSpreadsheet(title) {
+  const safeTitle = String(title || "").trim() || "Backup";
   const data = await sheetsFetch(SHEETS_API_BASE, {
     method: "POST",
     body: {
-      properties: { title },
+      properties: { title: safeTitle },
       sheets: [
         { properties: { title: RECORDS_TAB, gridProperties: { frozenRowCount: 1 } } },
         { properties: { title: OPTIONS_TAB, gridProperties: { frozenRowCount: 1 } } },
@@ -167,7 +193,7 @@ export async function createBackupSpreadsheet(title) {
 
   return {
     spreadsheetId: data.spreadsheetId,
-    title: data.properties?.title || title,
+    title: data.properties?.title || safeTitle,
     sheets: Array.isArray(data.sheets) ? data.sheets.map((s) => s.properties).filter(Boolean) : [],
   };
 }
@@ -201,11 +227,10 @@ async function ensureBackupTabs(spreadsheetId, existingSheets) {
 }
 
 export async function writeBackupToSpreadsheet(spreadsheetId, records, options) {
-  // Always inspect metadata first and ensure target tabs exist
-  const meta = await fetchSpreadsheetMeta(spreadsheetId);
-  await ensureBackupTabs(spreadsheetId, meta.sheets);
+  const cleanId = assertValidSpreadsheetId(spreadsheetId);
+  const meta = await fetchSpreadsheetMeta(cleanId);
+  await ensureBackupTabs(cleanId, meta.sheets);
 
-  // Build rows as plain strings/primitives so RAW input preserves exact values
   const recordRows = [RECORDS_HEADERS];
   for (const rec of records || []) {
     recordRows.push([
@@ -231,16 +256,9 @@ export async function writeBackupToSpreadsheet(spreadsheetId, records, options) 
     }
   }
 
-  // Clear previous snapshot ranges first so removed records do not linger
-  await sheetsFetch(`${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values:batchClear`, {
-    method: "POST",
-    body: {
-      ranges: [`'${RECORDS_TAB}'!A:F`, `'${OPTIONS_TAB}'!A:C`],
-    },
-  });
-
-  // Write fresh snapshot using RAW so dates, truck plates, and Burmese text stay exact
-  await sheetsFetch(`${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values:batchUpdate`, {
+  // Write fresh snapshot FIRST with RAW so a mid-sync failure never wipes prior backup data
+  // and formula-like strings stay literal text rather than executing as formulas.
+  await sheetsFetch(`${SHEETS_API_BASE}/${encodeURIComponent(cleanId)}/values:batchUpdate`, {
     method: "POST",
     body: {
       valueInputOption: "RAW",
@@ -251,6 +269,27 @@ export async function writeBackupToSpreadsheet(spreadsheetId, records, options) 
     },
   });
 
+  // Clear only trailing stale rows beyond the newly written snapshot
+  const sheetRowCounts = new Map(
+    meta.sheets.map((s) => [s.title, Number(s.gridProperties?.rowCount) || 0])
+  );
+  const trailingRanges = [];
+  const recordsGridRows = sheetRowCounts.get(RECORDS_TAB) || 0;
+  const optionsGridRows = sheetRowCounts.get(OPTIONS_TAB) || 0;
+  if (recordsGridRows > recordRows.length) {
+    trailingRanges.push(`'${RECORDS_TAB}'!A${recordRows.length + 1}:F${recordsGridRows}`);
+  }
+  if (optionsGridRows > optionRows.length) {
+    trailingRanges.push(`'${OPTIONS_TAB}'!A${optionRows.length + 1}:C${optionsGridRows}`);
+  }
+
+  if (trailingRanges.length > 0) {
+    await sheetsFetch(`${SHEETS_API_BASE}/${encodeURIComponent(cleanId)}/values:batchClear`, {
+      method: "POST",
+      body: { ranges: trailingRanges },
+    });
+  }
+
   return {
     spreadsheetId: meta.spreadsheetId,
     title: meta.title,
@@ -260,7 +299,8 @@ export async function writeBackupToSpreadsheet(spreadsheetId, records, options) 
 }
 
 export async function readBackupFromSpreadsheet(spreadsheetId) {
-  const meta = await fetchSpreadsheetMeta(spreadsheetId);
+  const cleanId = assertValidSpreadsheetId(spreadsheetId);
+  const meta = await fetchSpreadsheetMeta(cleanId);
   const existingTitles = new Set(meta.sheets.map((s) => s.title));
   const ranges = [];
 
@@ -282,7 +322,7 @@ export async function readBackupFromSpreadsheet(spreadsheetId) {
 
   const query = ranges.map((r) => `ranges=${encodeURIComponent(r)}`).join("&");
   const data = await sheetsFetch(
-    `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values:batchGet?${query}&valueRenderOption=UNFORMATTED_VALUE`
+    `${SHEETS_API_BASE}/${encodeURIComponent(cleanId)}/values:batchGet?${query}&valueRenderOption=FORMATTED_VALUE`
   );
 
   const valueRanges = Array.isArray(data.valueRanges) ? data.valueRanges : [];

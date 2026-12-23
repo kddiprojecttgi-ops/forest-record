@@ -77,6 +77,7 @@ export const STRINGS = {
   loadingRecordsText: "မှတ်တမ်းများ ခေါ်ယူနေပါသည်...",
   emptyStateTitle: "မှတ်တမ်း မရှိသေးပါ",
   emptyStateDesc: "အထက်ပါ ဖောင်မှတစ်ဆင့် ထင်းကားမှတ်တမ်းအသစ် ထည့်သွင်းနိုင်ပါသည်။",
+  paidEmptyStateDesc: "ငွေရှင်းပြီး (ရှင်းပြီး / ရှင်ပြီး) မှတ်တမ်း မရှိသေးပါ။",
   filteredEmptyTitle: "ရှာဖွေမှုနှင့် ကိုက်ညီသော မှတ်တမ်း မတွေ့ပါ",
   filteredEmptyDesc: "စစ်ထုတ်ထားသော စာသားများကို ပြန်လည်ရှင်းလင်းပြီး ထပ်မံကြည့်ရှုပါ။",
 
@@ -172,6 +173,8 @@ export const STRINGS = {
   msgBackupRestored: "ပြန်လည်ထည့်သွင်းပြီးပါပြီ (မှတ်တမ်း {recordsAdded} ခု၊ စာရင်း {optionsAdded} ခု ထည့်သွင်းပြီး၊ ထပ်နေသော {skipped} ခု ကျော်ခဲ့သည်)။",
   msgBackupAllDuplicates: "Backup ဖိုင်ထဲမှ အချက်အလက်အားလုံး ရှိပြီးသားဖြစ်၍ ထပ်မံထည့်သွင်းစရာ မလိုပါ ({skipped} ခု ကျော်ခဲ့သည်)။",
   msgBackupInvalidFile: "ရွေးချယ်ထားသော JSON backup ဖိုင် ပုံစံ မမှန်ကန်ပါ။",
+  msgBackupFileTooLarge: "ရွေးချယ်ထားသော backup ဖိုင် အရွယ်အစား ကြီးလွန်းပါသည်။ (အများဆုံး 10 MB)",
+  msgUnexpectedError: "လုပ်ဆောင်မှု မအောင်မြင်ပါ။ ထပ်မံကြိုးစားပါ။",
 
   // Supabase Connection / Sync Notices
   syncLocalFallbackNotice: "Supabase ဇယားများ (forest_records, forest_dropdown_options) မတွေ့ရသေးပါ သို့မဟုတ် ချိတ်ဆက်ခွင့် မရှိသေးပါ။ လက်ရှိတွင် Browser Local Storage ဖြင့် ယာယီသိမ်းဆည်းထားပါသည်။",

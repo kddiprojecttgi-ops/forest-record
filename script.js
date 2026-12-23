@@ -43,6 +43,19 @@ const LOCAL_STORAGE_KEYS = {
 
 const PAGE_SIZE = 50;
 const REMARKS_DEBOUNCE_MS = 120;
+const REQUEST_TIMEOUT_MS = 15000;
+const SUPABASE_FETCH_PAGE_SIZE = 1000;
+const BACKUP_BATCH_SIZE = 100;
+const MAX_BACKUP_FILE_BYTES = 10 * 1024 * 1024;
+const VALID_OPTION_CATEGORIES = ["truck", "forest", "kiln"];
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const FIELD_LIMITS = {
+  truck: 120,
+  forest: 120,
+  kiln: 120,
+  remarks: 500,
+  option: 120,
+};
 const NATURAL_COLLATOR = new Intl.Collator(undefined, {
   numeric: true,
   sensitivity: "base",
@@ -79,6 +92,11 @@ const state = {
   currentPage: 1,
   paidCurrentPage: 1,
   pendingConfirmAction: null,
+  lastFilteredCount: 0,
+  lastPaidCount: 0,
+  loadRequestId: 0,
+  lastFocusedElement: null,
+  isConfirmRunning: false,
   sheets: {
     user: null,
     isSignedIn: false,
@@ -199,6 +217,7 @@ const dom = {
   editForest: document.getElementById("edit-forest"),
   editKiln: document.getElementById("edit-kiln"),
   editRemarks: document.getElementById("edit-remarks"),
+  editSaveBtn: document.getElementById("edit-record-save"),
   editModalClose: document.getElementById("edit-modal-close"),
   editModalCancel: document.getElementById("edit-modal-cancel"),
 
@@ -209,6 +228,9 @@ const dom = {
   confirmModalClose: document.getElementById("confirm-modal-close"),
   confirmModalCancel: document.getElementById("confirm-modal-cancel"),
   confirmModalProceed: document.getElementById("confirm-modal-proceed"),
+
+  // Cached Sort Controls
+  sortButtons: Array.from(document.querySelectorAll(".sort-btn")),
 
   // Toast Container
   toastContainer: document.getElementById("toast-container"),
@@ -238,12 +260,32 @@ function applyStrings() {
   if (dom.gsheetIdInput) dom.gsheetIdInput.placeholder = STRINGS.gsheetPlaceholderInput;
 }
 
-function getTodayISO() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
+function formatDateISO(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+function getTodayISO() {
+  return formatDateISO(new Date());
+}
+
+function isValidISODate(value) {
+  if (typeof value !== "string" || !ISO_DATE_PATTERN.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+function formatTemplate(template, vars) {
+  return String(template || "").replace(/\{(\w+)\}/g, (_, key) =>
+    vars[key] !== undefined && vars[key] !== null ? String(vars[key]) : ""
+  );
 }
 
 /**
@@ -285,23 +327,53 @@ async function supabaseRequest(path, options = {}) {
     ...(options.headers || {}),
   };
 
-  const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
-    method: options.method || "GET",
-    headers,
-    body: options.body ? JSON.stringify(options.body) : undefined,
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
-  if (!response.ok) {
-    const errText = await response.text().catch(() => "");
-    throw new Error(`Supabase HTTP ${response.status}: ${errText}`);
+  try {
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+      method: options.method || "GET",
+      headers,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const errText = await response.text().catch(() => "");
+      throw new Error(`Supabase HTTP ${response.status}: ${errText}`);
+    }
+
+    if (response.status === 204) {
+      return null;
+    }
+
+    const text = await response.text();
+    return text ? JSON.parse(text) : null;
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error("Supabase request timed out");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
   }
+}
 
-  if (response.status === 204) {
-    return null;
+async function fetchAllSupabaseRows(table, queryString) {
+  const allRows = [];
+  for (let offset = 0; ; offset += SUPABASE_FETCH_PAGE_SIZE) {
+    const rangeEnd = offset + SUPABASE_FETCH_PAGE_SIZE - 1;
+    const batch = await supabaseRequest(`${table}?${queryString}`, {
+      headers: {
+        Range: `${offset}-${rangeEnd}`,
+        "Range-Unit": "items",
+      },
+    });
+    if (!Array.isArray(batch) || batch.length === 0) break;
+    allRows.push(...batch);
+    if (batch.length < SUPABASE_FETCH_PAGE_SIZE) break;
   }
-
-  const text = await response.text();
-  return text ? JSON.parse(text) : null;
+  return allRows;
 }
 
 function loadFromLocalStorage() {
@@ -363,44 +435,49 @@ function setStorageMode(mode) {
 }
 
 async function loadInitialData() {
+  const requestId = ++state.loadRequestId;
   state.isLoading = true;
   state.currentPage = 1;
   state.paidCurrentPage = 1;
+  if (dom.retrySyncBtn) dom.retrySyncBtn.disabled = true;
   setStorageMode("connecting");
   renderTable();
   renderPaidTable();
 
   try {
     const [recordsData, optionsData] = await Promise.all([
-      supabaseRequest(`${TABLES.records}?select=*&order=record_date.desc,created_at.desc`),
-      supabaseRequest(`${TABLES.options}?select=*&order=created_at.asc`),
+      fetchAllSupabaseRows(TABLES.records, "select=*&order=record_date.desc,created_at.desc"),
+      fetchAllSupabaseRows(TABLES.options, "select=*&order=created_at.asc"),
     ]);
 
-    state.records = Array.isArray(recordsData) ? recordsData : [];
+    if (requestId !== state.loadRequestId) return;
+
+    state.records = recordsData;
     state.options = { truck: [], forest: [], kiln: [] };
 
-    if (Array.isArray(optionsData)) {
-      optionsData.forEach((item) => {
-        if (item && state.options[item.category]) {
-          state.options[item.category].push({
-            id: item.id,
-            category: item.category,
-            value: item.value,
-          });
-        }
-      });
-    }
+    optionsData.forEach((item) => {
+      if (item && VALID_OPTION_CATEGORIES.includes(item.category)) {
+        state.options[item.category].push({
+          id: item.id,
+          category: item.category,
+          value: item.value,
+        });
+      }
+    });
 
     setStorageMode("supabase");
-    // Mirror latest snapshot to localStorage for resilience
     saveToLocalStorage();
   } catch (err) {
+    if (requestId !== state.loadRequestId) return;
     console.warn("Falling back to LocalStorage:", err);
     setStorageMode("local");
     loadFromLocalStorage();
   } finally {
-    state.isLoading = false;
-    renderAll();
+    if (requestId === state.loadRequestId) {
+      state.isLoading = false;
+      if (dom.retrySyncBtn) dom.retrySyncBtn.disabled = false;
+      renderAll();
+    }
   }
 }
 
@@ -417,13 +494,14 @@ async function createRecord(payload) {
         body: payload,
       });
       const created = Array.isArray(inserted) ? inserted[0] : inserted;
-      if (created) {
-        state.records.unshift(created);
-        saveToLocalStorage();
-        return created;
+      if (!created) {
+        throw new Error("Supabase returned no inserted record");
       }
+      state.records.unshift(created);
+      state.records.sort(compareRecordsByDateDesc);
+      saveToLocalStorage();
+      return created;
     } catch (err) {
-      console.error("Supabase createRecord failed:", err);
       showToast(STRINGS.syncErrorSave, "error");
       throw err;
     }
@@ -435,6 +513,7 @@ async function createRecord(payload) {
     created_at: new Date().toISOString(),
   };
   state.records.unshift(localRecord);
+  state.records.sort(compareRecordsByDateDesc);
   saveToLocalStorage();
   return localRecord;
 }
@@ -448,14 +527,17 @@ async function updateRecord(id, payload) {
         body: payload,
       });
       const row = Array.isArray(updated) ? updated[0] : updated;
+      if (!row) {
+        throw new Error("Supabase returned no updated record");
+      }
       const idx = state.records.findIndex((r) => String(r.id) === String(id));
-      if (idx !== -1 && row) {
+      if (idx !== -1) {
         state.records[idx] = row;
       }
+      state.records.sort(compareRecordsByDateDesc);
       saveToLocalStorage();
       return row;
     } catch (err) {
-      console.error("Supabase updateRecord failed:", err);
       showToast(STRINGS.syncErrorSave, "error");
       throw err;
     }
@@ -464,6 +546,7 @@ async function updateRecord(id, payload) {
   const idx = state.records.findIndex((r) => String(r.id) === String(id));
   if (idx !== -1) {
     state.records[idx] = { ...state.records[idx], ...payload };
+    state.records.sort(compareRecordsByDateDesc);
     saveToLocalStorage();
     return state.records[idx];
   }
@@ -477,7 +560,6 @@ async function deleteRecord(id) {
         method: "DELETE",
       });
     } catch (err) {
-      console.error("Supabase deleteRecord failed:", err);
       showToast(STRINGS.syncErrorSave, "error");
       throw err;
     }
@@ -488,6 +570,10 @@ async function deleteRecord(id) {
 }
 
 async function createOption(category, value) {
+  if (!VALID_OPTION_CATEGORIES.includes(category)) {
+    throw new Error("Invalid option category");
+  }
+
   if (state.storageMode === "supabase") {
     try {
       const inserted = await supabaseRequest(TABLES.options, {
@@ -496,13 +582,13 @@ async function createOption(category, value) {
         body: { category, value },
       });
       const created = Array.isArray(inserted) ? inserted[0] : inserted;
-      if (created) {
-        state.options[category].push(created);
-        saveToLocalStorage();
-        return created;
+      if (!created) {
+        throw new Error("Supabase returned no inserted option");
       }
+      state.options[category].push(created);
+      saveToLocalStorage();
+      return created;
     } catch (err) {
-      console.error("Supabase createOption failed:", err);
       showToast(STRINGS.syncErrorSave, "error");
       throw err;
     }
@@ -530,7 +616,6 @@ async function deleteOption(category, id) {
         method: "DELETE",
       });
     } catch (err) {
-      console.error("Supabase deleteOption failed:", err);
       showToast(STRINGS.syncErrorSave, "error");
       throw err;
     }
@@ -584,6 +669,10 @@ function handleDownloadBackup() {
 
 async function handleRestoreBackupFile(file) {
   if (!file) return;
+  if (file.size > MAX_BACKUP_FILE_BYTES) {
+    showToast(STRINGS.msgBackupFileTooLarge, "error");
+    return;
+  }
 
   let parsed;
   try {
@@ -615,10 +704,9 @@ async function mergeAndPersistBackup(parsed) {
   let skippedCount = 0;
 
   // 1. Restore Dropdown Options (skip duplicates by category + case-insensitive value)
-  const optionCategories = ["truck", "forest", "kiln"];
   const newOptionsToInsert = [];
 
-  optionCategories.forEach((cat) => {
+  VALID_OPTION_CATEGORIES.forEach((cat) => {
     const incomingList = Array.isArray(parsed.options?.[cat]) ? parsed.options[cat] : [];
     const existingValues = new Set(
       state.options[cat].map((opt) => (opt?.value || "").toString().trim().toLowerCase())
@@ -626,7 +714,7 @@ async function mergeAndPersistBackup(parsed) {
 
     incomingList.forEach((item) => {
       const val = (typeof item === "string" ? item : item?.value || "").toString().trim();
-      if (!val) return;
+      if (!val || val.length > FIELD_LIMITS.option) return;
       const key = val.toLowerCase();
       if (existingValues.has(key)) {
         skippedCount += 1;
@@ -653,7 +741,16 @@ async function mergeAndPersistBackup(parsed) {
     const kiln_number = (rec.kiln_number || "").toString().trim();
     const remarks = (rec.remarks || "").toString().trim();
 
-    if (!record_date || !truck_number || !wood_forest || !kiln_number) {
+    if (
+      !isValidISODate(record_date) ||
+      !truck_number ||
+      !wood_forest ||
+      !kiln_number ||
+      truck_number.length > FIELD_LIMITS.truck ||
+      wood_forest.length > FIELD_LIMITS.forest ||
+      kiln_number.length > FIELD_LIMITS.kiln ||
+      remarks.length > FIELD_LIMITS.remarks
+    ) {
       return;
     }
 
@@ -677,15 +774,16 @@ async function mergeAndPersistBackup(parsed) {
   // 3. Persist new options and records to Supabase or LocalStorage
   if (state.storageMode === "supabase") {
     try {
-      if (newOptionsToInsert.length > 0) {
+      for (let i = 0; i < newOptionsToInsert.length; i += BACKUP_BATCH_SIZE) {
+        const chunk = newOptionsToInsert.slice(i, i + BACKUP_BATCH_SIZE);
         const insertedOpts = await supabaseRequest(TABLES.options, {
           method: "POST",
           headers: { Prefer: "return=representation" },
-          body: newOptionsToInsert,
+          body: chunk,
         });
         const optRows = Array.isArray(insertedOpts) ? insertedOpts : [];
         optRows.forEach((row) => {
-          if (row && state.options[row.category]) {
+          if (row && VALID_OPTION_CATEGORIES.includes(row.category)) {
             state.options[row.category].push({
               id: row.id,
               category: row.category,
@@ -694,35 +792,34 @@ async function mergeAndPersistBackup(parsed) {
             optionsAdded += 1;
           }
         });
+        saveToLocalStorage();
       }
 
-      if (newRecordsToInsert.length > 0) {
-        const chunkSize = 100;
-        for (let i = 0; i < newRecordsToInsert.length; i += chunkSize) {
-          const chunk = newRecordsToInsert.slice(i, i + chunkSize);
-          const insertedRecs = await supabaseRequest(TABLES.records, {
-            method: "POST",
-            headers: { Prefer: "return=representation" },
-            body: chunk,
-          });
-          const recRows = Array.isArray(insertedRecs) ? insertedRecs : [];
-          recRows.forEach((row) => {
-            if (row) {
-              state.records.push(row);
-              recordsAdded += 1;
-            }
-          });
-        }
+      for (let i = 0; i < newRecordsToInsert.length; i += BACKUP_BATCH_SIZE) {
+        const chunk = newRecordsToInsert.slice(i, i + BACKUP_BATCH_SIZE);
+        const insertedRecs = await supabaseRequest(TABLES.records, {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: chunk,
+        });
+        const recRows = Array.isArray(insertedRecs) ? insertedRecs : [];
+        recRows.forEach((row) => {
+          if (row) {
+            state.records.push(row);
+            recordsAdded += 1;
+          }
+        });
+        saveToLocalStorage();
       }
-
+    } catch {
+      state.records.sort(compareRecordsByDateDesc);
       saveToLocalStorage();
-    } catch (err) {
-      console.error("Supabase restore failed:", err);
+      renderAll();
       showToast(STRINGS.syncErrorSave, "error");
       return false;
     }
   } else {
-    let allOptions = [
+    const allOptions = [
       ...state.options.truck,
       ...state.options.forest,
       ...state.options.kiln,
@@ -751,24 +848,20 @@ async function mergeAndPersistBackup(parsed) {
     saveToLocalStorage();
   }
 
-  // Keep records sorted newest-first after restore
   state.records.sort(compareRecordsByDateDesc);
-
   state.currentPage = 1;
   state.paidCurrentPage = 1;
   renderAll();
 
   if (recordsAdded === 0 && optionsAdded === 0) {
-    showToast(
-      STRINGS.msgBackupAllDuplicates.replace("{skipped}", String(skippedCount)),
-      "info"
-    );
+    showToast(formatTemplate(STRINGS.msgBackupAllDuplicates, { skipped: skippedCount }), "info");
   } else {
     showToast(
-      STRINGS.msgBackupRestored
-        .replace("{recordsAdded}", String(recordsAdded))
-        .replace("{optionsAdded}", String(optionsAdded))
-        .replace("{skipped}", String(skippedCount)),
+      formatTemplate(STRINGS.msgBackupRestored, {
+        recordsAdded,
+        optionsAdded,
+        skipped: skippedCount,
+      }),
       "success"
     );
   }
@@ -785,9 +878,12 @@ function loadSheetsMeta() {
     if (!raw) return;
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object") {
-      state.sheets.spreadsheetId = typeof parsed.spreadsheetId === "string" ? parsed.spreadsheetId : "";
-      state.sheets.spreadsheetTitle = typeof parsed.spreadsheetTitle === "string" ? parsed.spreadsheetTitle : "";
-      state.sheets.lastSyncedAt = typeof parsed.lastSyncedAt === "string" ? parsed.lastSyncedAt : "";
+      const safeId = extractSpreadsheetId(parsed.spreadsheetId);
+      state.sheets.spreadsheetId = safeId;
+      state.sheets.spreadsheetTitle =
+        safeId && typeof parsed.spreadsheetTitle === "string" ? parsed.spreadsheetTitle : "";
+      state.sheets.lastSyncedAt =
+        safeId && typeof parsed.lastSyncedAt === "string" ? parsed.lastSyncedAt : "";
     }
   } catch {
     // Ignore malformed local metadata
@@ -828,10 +924,9 @@ function formatSyncedTimestamp(isoString) {
   if (!isoString) return STRINGS.gsheetNeverSynced;
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) return isoString;
-  const isoLocal = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   const hh = String(date.getHours()).padStart(2, "0");
   const mm = String(date.getMinutes()).padStart(2, "0");
-  return `${formatDisplayDate(isoLocal)} ${hh}:${mm}`;
+  return `${formatDisplayDate(formatDateISO(date))} ${hh}:${mm}`;
 }
 
 function countAllOptions() {
@@ -871,7 +966,6 @@ function renderSheetsState() {
 }
 
 function handleSheetsApiError(err) {
-  console.error("Google Sheets API error:", err);
   if (err?.status === 401) {
     clearSheetsAccessToken();
     state.sheets.isSignedIn = false;
@@ -881,7 +975,9 @@ function handleSheetsApiError(err) {
     showToast(STRINGS.gsheetAuthExpired, "error");
     return;
   }
-  const msg = STRINGS.gsheetMsgError.replace("{detail}", err?.message || "Unknown error");
+  const msg = formatTemplate(STRINGS.gsheetMsgError, {
+    detail: err?.message || "Unknown error",
+  });
   setSheetsNotice(dom.gsheetStatusNotice, msg, "error");
   showToast(msg, "error");
 }
@@ -905,15 +1001,16 @@ async function handleSheetsSignIn() {
     } else if (code === "auth/unauthorized-domain") {
       setSheetsNotice(
         dom.gsheetAuthNotice,
-        STRINGS.gsheetAuthUnauthorizedDomain.replace("{domain}", window.location.hostname),
+        formatTemplate(STRINGS.gsheetAuthUnauthorizedDomain, {
+          domain: window.location.hostname,
+        }),
         "error"
       );
     } else {
-      console.error("Google sign-in failed:", err);
       const detail = code || err?.message || "Unknown error";
       setSheetsNotice(
         dom.gsheetAuthNotice,
-        STRINGS.gsheetAuthFailed.replace("{detail}", detail),
+        formatTemplate(STRINGS.gsheetAuthFailed, { detail }),
         "error"
       );
     }
@@ -932,6 +1029,8 @@ async function handleSheetsSignOut() {
     setSheetsNotice(dom.gsheetAuthNotice, "");
     renderSheetsState();
     showToast(STRINGS.gsheetMsgSignedOut, "info");
+  } catch {
+    showToast(STRINGS.msgUnexpectedError, "error");
   } finally {
     if (dom.gsheetSignOutBtn) dom.gsheetSignOutBtn.disabled = false;
   }
@@ -1417,17 +1516,10 @@ function renderOptionManagers() {
       delBtn.type = "button";
       delBtn.className = "btn btn-danger-outline btn-xs";
       delBtn.textContent = STRINGS.btnDeleteOption;
+      delBtn.dataset.optionAction = "delete";
+      delBtn.dataset.optionCategory = category;
+      delBtn.dataset.optionId = String(item.id);
       delBtn.setAttribute("aria-label", `${STRINGS.btnDeleteOption} ${item.value}`);
-      delBtn.addEventListener("click", () => {
-        openConfirmModal(
-          STRINGS.confirmDeleteOptionText.replace("{value}", item.value),
-          async () => {
-            await deleteOption(category, item.id);
-            renderAll();
-            showToast(STRINGS.msgOptionDeleted.replace("{value}", item.value), "success");
-          }
-        );
-      });
 
       li.appendChild(span);
       li.appendChild(delBtn);
@@ -1439,7 +1531,7 @@ function renderOptionManagers() {
 }
 
 function renderSortIndicators() {
-  document.querySelectorAll(".sort-btn").forEach((btn) => {
+  dom.sortButtons.forEach((btn) => {
     const col = btn.getAttribute("data-sort-col");
     if (col === state.sort.column) {
       btn.setAttribute("data-sort-dir", state.sort.direction);
@@ -1461,7 +1553,6 @@ function createTableStateRow(colSpan, { loading = false, title = "", desc = "" }
   if (loading) {
     const bar = document.createElement("div");
     bar.className = "skeleton-bar";
-    bar.style.marginBottom = "10px";
     box.appendChild(bar);
   } else if (title) {
     const titleEl = document.createElement("p");
@@ -1490,6 +1581,7 @@ function renderTable() {
   if (dom.inlineClearFiltersBtn) dom.inlineClearFiltersBtn.hidden = !filtersActive;
 
   if (state.isLoading) {
+    state.lastFilteredCount = 0;
     dom.recordsTbody.replaceChildren(
       createTableStateRow(7, { loading: true, desc: STRINGS.loadingRecordsText })
     );
@@ -1499,11 +1591,13 @@ function renderTable() {
   }
 
   const visibleRecords = getFilteredAndSortedRecords();
+  state.lastFilteredCount = visibleRecords.length;
 
   if (dom.recordsCountSummary) {
-    dom.recordsCountSummary.textContent = STRINGS.tableCountTemplate
-      .replace("{total}", String(state.records.length))
-      .replace("{filtered}", String(visibleRecords.length));
+    dom.recordsCountSummary.textContent = formatTemplate(STRINGS.tableCountTemplate, {
+      total: state.records.length,
+      filtered: visibleRecords.length,
+    });
   }
 
   if (visibleRecords.length === 0) {
@@ -1589,21 +1683,15 @@ function renderTable() {
     editBtn.type = "button";
     editBtn.className = "btn btn-secondary btn-xs";
     editBtn.textContent = STRINGS.btnEdit;
-    editBtn.addEventListener("click", () => openEditModal(record));
+    editBtn.dataset.recordAction = "edit";
+    editBtn.dataset.recordId = String(record.id);
 
     const deleteBtn = document.createElement("button");
     deleteBtn.type = "button";
     deleteBtn.className = "btn btn-danger-outline btn-xs";
     deleteBtn.textContent = STRINGS.btnDelete;
-    deleteBtn.addEventListener("click", () => {
-      openConfirmModal(STRINGS.confirmDeleteRecordText, async () => {
-        await deleteRecord(record.id);
-        renderFilterSelects();
-        renderTable();
-        renderPaidTable();
-        showToast(STRINGS.msgRecordDeleted, "success");
-      });
-    });
+    deleteBtn.dataset.recordAction = "delete";
+    deleteBtn.dataset.recordId = String(record.id);
 
     actionsWrap.appendChild(editBtn);
     actionsWrap.appendChild(deleteBtn);
@@ -1743,6 +1831,7 @@ function renderPaidTable() {
   if (!dom.paidRecordsTbody) return;
 
   if (state.isLoading) {
+    state.lastPaidCount = 0;
     dom.paidRecordsTbody.replaceChildren(
       createTableStateRow(4, { loading: true, desc: STRINGS.loadingRecordsText })
     );
@@ -1752,11 +1841,13 @@ function renderPaidTable() {
   }
 
   const paidRecords = getPaidRecords();
+  state.lastPaidCount = paidRecords.length;
 
   if (dom.paidCountSummary) {
-    dom.paidCountSummary.textContent = STRINGS.tableCountTemplate
-      .replace("{total}", String(state.records.length))
-      .replace("{filtered}", String(paidRecords.length));
+    dom.paidCountSummary.textContent = formatTemplate(STRINGS.tableCountTemplate, {
+      total: state.records.length,
+      filtered: paidRecords.length,
+    });
   }
 
   if (paidRecords.length === 0) {
@@ -1764,7 +1855,7 @@ function renderPaidTable() {
     dom.paidRecordsTbody.replaceChildren(
       createTableStateRow(4, {
         title: STRINGS.emptyStateTitle,
-        desc: "ငွေရှင်းပြီး (ရှင်းပြီး / ရှင်ပြီး) မှတ်တမ်း မရှိသေးပါ။",
+        desc: STRINGS.paidEmptyStateDesc,
       })
     );
     return;
@@ -1844,9 +1935,18 @@ function renderPaidPagination(totalVisible, totalPages, startIndex, endIndex) {
 // Modals (Edit & Delete Confirmation)
 // =============================================================================
 
+function restoreModalFocus() {
+  const el = state.lastFocusedElement;
+  state.lastFocusedElement = null;
+  if (el && typeof el.focus === "function" && document.contains(el)) {
+    el.focus();
+  }
+}
+
 function openEditModal(record) {
   if (!dom.editModal) return;
 
+  state.lastFocusedElement = document.activeElement;
   dom.editId.value = record.id;
   dom.editDate.value = record.record_date || getTodayISO();
   dom.editRemarks.value = record.remarks || "";
@@ -1881,6 +1981,7 @@ function closeEditModal() {
   if (dom.editModal) {
     dom.editModal.hidden = true;
   }
+  restoreModalFocus();
 }
 
 function openConfirmModal(message, onConfirm, options = {}) {
@@ -1891,6 +1992,7 @@ function openConfirmModal(message, onConfirm, options = {}) {
     isDanger = true,
   } = options;
 
+  state.lastFocusedElement = document.activeElement;
   if (dom.confirmModalTitle) dom.confirmModalTitle.textContent = title;
   dom.confirmMessage.textContent = message;
   dom.confirmModalProceed.textContent = confirmLabel;
@@ -1907,6 +2009,7 @@ function closeConfirmModal() {
     dom.confirmModal.hidden = true;
   }
   state.pendingConfirmAction = null;
+  restoreModalFocus();
 }
 
 // =============================================================================
@@ -1992,7 +2095,7 @@ function bindEvents() {
     const kiln_number = dom.addKiln.value.trim();
     const remarks = dom.addRemarks.value.trim();
 
-    if (!record_date || !truck_number || !wood_forest || !kiln_number) {
+    if (!isValidISODate(record_date) || !truck_number || !wood_forest || !kiln_number) {
       showToast(STRINGS.msgFillRequiredFields, "error");
       return;
     }
@@ -2016,6 +2119,8 @@ function bindEvents() {
       renderTable();
       renderPaidTable();
       showToast(STRINGS.msgRecordAdded, "success");
+    } catch {
+      // Error toast already displayed by createRecord
     } finally {
       dom.addSubmitBtn.disabled = false;
     }
@@ -2121,6 +2226,7 @@ function bindEvents() {
   dom.filterDateEnd?.addEventListener("change", handleDateRangeChange);
 
   const clearAllFilters = () => {
+    clearTimeout(remarksDebounceTimer);
     state.filters = {
       date: "",
       dateStart: "",
@@ -2149,6 +2255,50 @@ function bindEvents() {
   dom.clearFiltersBtn?.addEventListener("click", clearAllFilters);
   dom.inlineClearFiltersBtn?.addEventListener("click", clearAllFilters);
 
+  // Delegated Row Actions (Edit / Delete) on Records Table
+  dom.recordsTbody?.addEventListener("click", (e) => {
+    const btn = e.target instanceof Element ? e.target.closest("button[data-record-action]") : null;
+    if (!btn) return;
+    const action = btn.dataset.recordAction;
+    const id = btn.dataset.recordId;
+    const record = state.records.find((r) => String(r.id) === id);
+    if (!record) return;
+
+    if (action === "edit") {
+      openEditModal(record);
+    } else if (action === "delete") {
+      openConfirmModal(STRINGS.confirmDeleteRecordText, async () => {
+        await deleteRecord(record.id);
+        renderFilterSelects();
+        renderTable();
+        renderPaidTable();
+        showToast(STRINGS.msgRecordDeleted, "success");
+      });
+    }
+  });
+
+  // Delegated Delete Actions on Option Management Lists
+  [dom.listOptionTruck, dom.listOptionForest, dom.listOptionKiln].forEach((listEl) => {
+    listEl?.addEventListener("click", (e) => {
+      const btn = e.target instanceof Element ? e.target.closest("button[data-option-action='delete']") : null;
+      if (!btn) return;
+      const category = btn.dataset.optionCategory;
+      const id = btn.dataset.optionId;
+      if (!category || !VALID_OPTION_CATEGORIES.includes(category)) return;
+      const item = state.options[category].find((opt) => String(opt.id) === id);
+      if (!item) return;
+
+      openConfirmModal(
+        formatTemplate(STRINGS.confirmDeleteOptionText, { value: item.value }),
+        async () => {
+          await deleteOption(category, item.id);
+          renderAll();
+          showToast(formatTemplate(STRINGS.msgOptionDeleted, { value: item.value }), "success");
+        }
+      );
+    });
+  });
+
   // Pagination Previous / Next Controls
   dom.paginationPrevBtn?.addEventListener("click", () => {
     if (state.currentPage <= 1) return;
@@ -2158,7 +2308,7 @@ function bindEvents() {
   });
 
   dom.paginationNextBtn?.addEventListener("click", () => {
-    const totalPages = Math.max(1, Math.ceil(getFilteredAndSortedRecords().length / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(state.lastFilteredCount / PAGE_SIZE));
     if (state.currentPage >= totalPages) return;
     state.currentPage += 1;
     renderTable();
@@ -2174,7 +2324,7 @@ function bindEvents() {
   });
 
   dom.paidPaginationNextBtn?.addEventListener("click", () => {
-    const totalPages = Math.max(1, Math.ceil(getPaidRecords().length / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(state.lastPaidCount / PAGE_SIZE));
     if (state.paidCurrentPage >= totalPages) return;
     state.paidCurrentPage += 1;
     renderPaidTable();
@@ -2182,7 +2332,7 @@ function bindEvents() {
   });
 
   // Column Sorting
-  document.querySelectorAll(".sort-btn").forEach((btn) => {
+  dom.sortButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
       const col = btn.getAttribute("data-sort-col");
       if (!col) return;
@@ -2263,7 +2413,7 @@ function bindEvents() {
       const category = form.getAttribute("data-category");
       const input = form.querySelector("input");
       const submitBtn = form.querySelector('button[type="submit"]');
-      if (!category || !input) return;
+      if (!category || !VALID_OPTION_CATEGORIES.includes(category) || !input) return;
 
       const value = input.value.trim();
       if (!value) {
@@ -2276,7 +2426,7 @@ function bindEvents() {
         (opt) => opt.value.toLowerCase() === value.toLowerCase()
       );
       if (exists) {
-        showToast(STRINGS.msgDuplicateOption.replace("{value}", value), "error");
+        showToast(formatTemplate(STRINGS.msgDuplicateOption, { value }), "error");
         input.focus();
         return;
       }
@@ -2286,7 +2436,9 @@ function bindEvents() {
         await createOption(category, value);
         input.value = "";
         renderAll();
-        showToast(STRINGS.msgOptionAdded.replace("{value}", value), "success");
+        showToast(formatTemplate(STRINGS.msgOptionAdded, { value }), "success");
+      } catch {
+        // Error toast already displayed by createOption
       } finally {
         if (submitBtn) submitBtn.disabled = false;
       }
@@ -2304,13 +2456,12 @@ function bindEvents() {
     const kiln_number = dom.editKiln.value.trim();
     const remarks = dom.editRemarks.value.trim();
 
-    if (!id || !record_date || !truck_number || !wood_forest || !kiln_number) {
+    if (!id || !isValidISODate(record_date) || !truck_number || !wood_forest || !kiln_number) {
       showToast(STRINGS.msgFillRequiredFields, "error");
       return;
     }
 
-    const saveBtn = document.getElementById("edit-record-save");
-    if (saveBtn) saveBtn.disabled = true;
+    if (dom.editSaveBtn) dom.editSaveBtn.disabled = true;
     try {
       await updateRecord(id, {
         record_date,
@@ -2324,8 +2475,10 @@ function bindEvents() {
       renderTable();
       renderPaidTable();
       showToast(STRINGS.msgRecordUpdated, "success");
+    } catch {
+      // Error toast already displayed by updateRecord
     } finally {
-      if (saveBtn) saveBtn.disabled = false;
+      if (dom.editSaveBtn) dom.editSaveBtn.disabled = false;
     }
   });
 
@@ -2335,14 +2488,19 @@ function bindEvents() {
     if (e.target === dom.editModal) closeEditModal();
   });
 
-  // Confirm Delete Modal Events
+  // Confirm Modal Events
   dom.confirmModalProceed?.addEventListener("click", async () => {
-    if (typeof state.pendingConfirmAction !== "function") return;
+    if (state.isConfirmRunning || typeof state.pendingConfirmAction !== "function") return;
+    state.isConfirmRunning = true;
     dom.confirmModalProceed.disabled = true;
     try {
       await state.pendingConfirmAction();
       closeConfirmModal();
+    } catch {
+      // Mutation helpers already show error toast; close dialog to avoid stale state
+      closeConfirmModal();
     } finally {
+      state.isConfirmRunning = false;
       dom.confirmModalProceed.disabled = false;
     }
   });
@@ -2369,6 +2527,7 @@ function bindEvents() {
   dom.tablePrintBtn?.addEventListener("click", handlePrintPdf);
   window.addEventListener("beforeprint", () => {
     if (state.isPrinting) return;
+    closeAllMultiFilters();
     state.isPrinting = true;
     preparePrintReport();
     renderTable();

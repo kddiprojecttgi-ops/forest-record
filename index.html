@@ -11,7 +11,7 @@
     <meta property="og:title" content="Forest Record — ထင်းကားမှတ်တမ်းစာရင်း" />
     <meta
       property="og:description"
-      content="Responsive lime kiln operations ledger for tracking dates, trucks, firewood forests, kiln numbers, and remarks."
+      content="Responsive lime kiln operations ledger for tracking dates, trucks, firewood forests, kiln numbers, and remarks with independent column filtering, PDF printing, and Supabase persistence."
     />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="/pwa-512x512.png" />
@@ -255,7 +255,7 @@
                             type="button"
                             id="filter-truck-btn"
                             class="filter-input multi-filter-btn"
-                            aria-haspopup="listbox"
+                            aria-haspopup="true"
                             aria-expanded="false"
                             aria-label="Filter by Truck Number"
                           >
@@ -264,7 +264,7 @@
                               <polyline points="6 9 12 15 18 9"></polyline>
                             </svg>
                           </button>
-                          <div id="filter-truck-menu" class="multi-filter-menu" hidden></div>
+                          <div id="filter-truck-menu" class="multi-filter-menu" role="group" aria-label="Truck Number Filters" hidden></div>
                         </div>
                       </div>
                     </div>
@@ -281,7 +281,7 @@
                             type="button"
                             id="filter-forest-btn"
                             class="filter-input multi-filter-btn"
-                            aria-haspopup="listbox"
+                            aria-haspopup="true"
                             aria-expanded="false"
                             aria-label="Filter by Firewood Forest"
                           >
@@ -290,7 +290,7 @@
                               <polyline points="6 9 12 15 18 9"></polyline>
                             </svg>
                           </button>
-                          <div id="filter-forest-menu" class="multi-filter-menu" hidden></div>
+                          <div id="filter-forest-menu" class="multi-filter-menu" role="group" aria-label="Firewood Forest Filters" hidden></div>
                         </div>
                       </div>
                     </div>
@@ -307,7 +307,7 @@
                             type="button"
                             id="filter-kiln-btn"
                             class="filter-input multi-filter-btn"
-                            aria-haspopup="listbox"
+                            aria-haspopup="true"
                             aria-expanded="false"
                             aria-label="Filter by Kiln Number"
                           >
@@ -316,7 +316,7 @@
                               <polyline points="6 9 12 15 18 9"></polyline>
                             </svg>
                           </button>
-                          <div id="filter-kiln-menu" class="multi-filter-menu" hidden></div>
+                          <div id="filter-kiln-menu" class="multi-filter-menu" role="group" aria-label="Kiln Number Filters" hidden></div>
                         </div>
                       </div>
                     </div>
@@ -593,6 +593,7 @@
                       type="text"
                       id="gsheet-id-input"
                       class="form-control gsheet-id-input"
+                      maxlength="300"
                       placeholder="Google Sheet URL သို့မဟုတ် Spreadsheet ID ထည့်ပါ"
                     />
                     <div class="gsheet-connect-actions">
