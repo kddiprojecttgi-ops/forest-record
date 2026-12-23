@@ -902,6 +902,12 @@ async function handleSheetsSignIn() {
       setSheetsNotice(dom.gsheetAuthNotice, STRINGS.gsheetAuthCancelled, "warning");
     } else if (code === "auth/popup-blocked") {
       setSheetsNotice(dom.gsheetAuthNotice, STRINGS.gsheetAuthPopupBlocked, "warning");
+    } else if (code === "auth/unauthorized-domain") {
+      setSheetsNotice(
+        dom.gsheetAuthNotice,
+        STRINGS.gsheetAuthUnauthorizedDomain.replace("{domain}", window.location.hostname),
+        "error"
+      );
     } else {
       console.error("Google sign-in failed:", err);
       const detail = code || err?.message || "Unknown error";

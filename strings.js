@@ -124,6 +124,7 @@ export const STRINGS = {
   gsheetDefaultSheetNamePrefix: "ထင်းကားမှတ်တမ်း Backup",
   gsheetAuthCancelled: "Google အကောင့်ဝင်ရောက်သည့် ဝင်းဒိုးကို ပိတ်လိုက်ပါသည်။ ပြန်လည်ချိတ်ဆက်လိုပါက Sign in with Google ကို ထပ်နှိပ်ပါ။",
   gsheetAuthPopupBlocked: "Browser မှ pop-up ဝင်းဒိုးကို ပိတ်ထားပါသည်။ Pop-up ခွင့်ပြုပြီး ထပ်မံကြိုးစားပါ။",
+  gsheetAuthUnauthorizedDomain: "ဤ domain ({domain}) ကို Firebase Authentication Authorized domains စာရင်းထဲတွင် မထည့်ရသေးပါ။",
   gsheetAuthFailed: "Google အကောင့်ဝင်ရောက်မှု မအောင်မြင်ပါ - {detail}",
   gsheetAuthExpired: "Google Sheets ချိတ်ဆက်ခွင့် သက်တမ်းကုန်ဆုံးသွားပါသည်။ ကျေးဇူးပြု၍ Google အကောင့်ဖြင့် ပြန်လည်ဝင်ရောက်ပါ။",
   gsheetInvalidSpreadsheetId: "မှန်ကန်သော Google Sheet URL သို့မဟုတ် Spreadsheet ID ကို ထည့်သွင်းပါ။",
