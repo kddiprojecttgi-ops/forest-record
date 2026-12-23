@@ -891,13 +891,26 @@ async function handleSheetsSignIn() {
   setSheetsNotice(dom.gsheetAuthNotice, "");
   try {
     const result = await signInWithGoogleSheets();
+    if (!result) return;
     state.sheets.user = result.user;
     state.sheets.isSignedIn = true;
     setSheetsNotice(dom.gsheetStatusNotice, "");
     renderSheetsState();
   } catch (err) {
-    console.error("Google sign-in failed:", err);
-    setSheetsNotice(dom.gsheetAuthNotice, STRINGS.gsheetAuthCancelled, "error");
+    const code = err?.code || "";
+    if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+      setSheetsNotice(dom.gsheetAuthNotice, STRINGS.gsheetAuthCancelled, "warning");
+    } else if (code === "auth/popup-blocked") {
+      setSheetsNotice(dom.gsheetAuthNotice, STRINGS.gsheetAuthPopupBlocked, "warning");
+    } else {
+      console.error("Google sign-in failed:", err);
+      const detail = code || err?.message || "Unknown error";
+      setSheetsNotice(
+        dom.gsheetAuthNotice,
+        STRINGS.gsheetAuthFailed.replace("{detail}", detail),
+        "error"
+      );
+    }
   } finally {
     if (dom.gsheetSignInBtn) dom.gsheetSignInBtn.disabled = false;
   }

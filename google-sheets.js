@@ -30,6 +30,7 @@ const auth = getAuth(app);
 
 const provider = new GoogleAuthProvider();
 SCOPES.forEach((scope) => provider.addScope(scope));
+provider.setCustomParameters({ prompt: "select_account" });
 
 // Strict in-memory token cache (never persisted to localStorage/sessionStorage)
 let isSigningIn = false;
@@ -58,6 +59,7 @@ export function initSheetsAuth(onAuthSuccess, onAuthFailure) {
 }
 
 export async function signInWithGoogleSheets() {
+  if (isSigningIn) return null;
   isSigningIn = true;
   try {
     const result = await signInWithPopup(auth, provider);
