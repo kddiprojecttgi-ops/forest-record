@@ -540,6 +540,120 @@
 
           <div id="backup-restore-body" class="collapsible-body" hidden>
             <div class="backup-cards-stack">
+              <div class="backup-card gsheet-card" id="gsheet-backup-card">
+                <div class="gsheet-card-header">
+                  <svg class="gsheet-title-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+                    <path d="M3 9h18"></path>
+                    <path d="M3 15h18"></path>
+                    <path d="M9 3v18"></path>
+                  </svg>
+                  <h3 class="gsheet-card-title" data-str="gsheetSectionTitle">Google Sheets Backup Sync</h3>
+                </div>
+
+                <!-- Signed-Out View -->
+                <div id="gsheet-signed-out-panel" class="gsheet-panel">
+                  <p class="backup-card-desc" data-str="gsheetSignedOutDesc">
+                    Google အကောင့်ဖြင့် ချိတ်ဆက်ပြီး မှတ်တမ်းများနှင့် ရွေးချယ်မှုစာရင်းများကို Google Sheets သို့ Backup သိမ်းဆည်းခြင်း၊ ပြန်လည်ရယူခြင်း ပြုလုပ်နိုင်ပါသည်။
+                  </p>
+                  <div class="backup-card-action">
+                    <button type="button" id="gsheet-signin-btn" class="gsi-material-button">
+                      <div class="gsi-material-button-state"></div>
+                      <div class="gsi-material-button-content-wrapper">
+                        <div class="gsi-material-button-icon">
+                          <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" aria-hidden="true">
+                            <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
+                            <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
+                            <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path>
+                            <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"></path>
+                            <path fill="none" d="M0 0h48v48H0z"></path>
+                          </svg>
+                        </div>
+                        <span class="gsi-material-button-contents">Sign in with Google</span>
+                      </div>
+                    </button>
+                  </div>
+                  <p id="gsheet-auth-notice" class="gsheet-notice" role="alert" hidden></p>
+                </div>
+
+                <!-- Signed-In View -->
+                <div id="gsheet-signed-in-panel" class="gsheet-panel" hidden>
+                  <div class="gsheet-account-row">
+                    <div class="gsheet-account-info">
+                      <span class="gsheet-meta-label" data-str="gsheetConnectedAccountLabel">ချိတ်ဆက်ထားသော အကောင့်</span>
+                      <span id="gsheet-account-email" class="gsheet-account-email"></span>
+                    </div>
+                    <button type="button" id="gsheet-signout-btn" class="btn btn-ghost btn-sm" data-str="gsheetSignOutBtn">
+                      အကောင့်ထွက်မည်
+                    </button>
+                  </div>
+
+                  <form id="gsheet-connect-form" class="gsheet-connect-row" novalidate>
+                    <input
+                      type="text"
+                      id="gsheet-id-input"
+                      class="form-control gsheet-id-input"
+                      placeholder="Google Sheet URL သို့မဟုတ် Spreadsheet ID ထည့်ပါ"
+                    />
+                    <div class="gsheet-connect-actions">
+                      <button type="submit" id="gsheet-connect-btn" class="btn btn-secondary" data-str="gsheetBtnConnect">
+                        ချိတ်ဆက်မည်
+                      </button>
+                      <button type="button" id="gsheet-create-btn" class="btn btn-secondary" data-str="gsheetBtnCreateNew">
+                        Sheet အသစ် ဖန်တီးမည်
+                      </button>
+                    </div>
+                  </form>
+
+                  <div id="gsheet-linked-meta" class="gsheet-linked-meta" hidden>
+                    <div class="gsheet-linked-details">
+                      <div class="gsheet-meta-item">
+                        <span class="gsheet-meta-label" data-str="gsheetLinkedSheetLabel">ချိတ်ဆက်ထားသော Sheet</span>
+                        <span id="gsheet-linked-title" class="gsheet-linked-title"></span>
+                      </div>
+                      <div class="gsheet-meta-item">
+                        <span class="gsheet-meta-label" data-str="gsheetLastSyncedLabel">နောက်ဆုံး Backup လုပ်ချိန်</span>
+                        <span id="gsheet-last-synced" class="gsheet-last-synced mono-input"></span>
+                      </div>
+                    </div>
+                    <a
+                      id="gsheet-open-link"
+                      class="btn btn-ghost btn-sm gsheet-open-link"
+                      href="#"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <span data-str="gsheetBtnOpenSheet">Sheet ဖွင့်ကြည့်ရန်</span>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                        <polyline points="15 3 21 3 21 9"></polyline>
+                        <line x1="10" y1="14" x2="21" y2="3"></line>
+                      </svg>
+                    </a>
+                  </div>
+
+                  <div class="backup-card-action">
+                    <button type="button" id="gsheet-sync-btn" class="btn btn-primary" disabled>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+                        <polyline points="21 3 21 9 15 9"></polyline>
+                      </svg>
+                      <span data-str="gsheetBtnSyncNow">Google Sheets သို့ Backup လုပ်မည်</span>
+                    </button>
+                    <button type="button" id="gsheet-restore-btn" class="btn btn-secondary" disabled>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                      </svg>
+                      <span data-str="gsheetBtnRestoreFromSheet">Google Sheets မှ ပြန်ယူမည်</span>
+                    </button>
+                  </div>
+
+                  <p id="gsheet-status-notice" class="gsheet-notice" role="status" hidden></p>
+                </div>
+              </div>
+
               <div class="backup-card">
                 <p class="backup-card-desc" data-str="backupDownloadDesc">
                   ထင်းကားမှတ်တမ်းများနှင့် ရွေးချယ်မှုစာရင်းများ (ကားနံပါတ်၊ ထင်းတော၊ ဖိုနံပါတ်) အားလုံးကို Portable JSON ဖိုင်တစ်ခုတည်းအဖြစ် ဒေါင်းလုဒ်ဆွဲ သိမ်းဆည်းနိုင်ပါသည်။

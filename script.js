@@ -9,6 +9,19 @@
  */
 
 import { STRINGS } from "./strings.js";
+import {
+  initSheetsAuth,
+  signInWithGoogleSheets,
+  signOutGoogleSheets,
+  getSheetsAccessToken,
+  clearSheetsAccessToken,
+  extractSpreadsheetId,
+  getSpreadsheetUrl,
+  fetchSpreadsheetMeta,
+  createBackupSpreadsheet,
+  writeBackupToSpreadsheet,
+  readBackupFromSpreadsheet,
+} from "./google-sheets.js";
 
 // =============================================================================
 // Supabase Configuration
@@ -25,6 +38,7 @@ const TABLES = {
 const LOCAL_STORAGE_KEYS = {
   records: "forest_records_v1",
   options: "forest_dropdown_options_v1",
+  sheetsMeta: "forest_sheets_backup_meta_v1",
 };
 
 const PAGE_SIZE = 50;
@@ -65,6 +79,13 @@ const state = {
   currentPage: 1,
   paidCurrentPage: 1,
   pendingConfirmAction: null,
+  sheets: {
+    user: null,
+    isSignedIn: false,
+    spreadsheetId: "",
+    spreadsheetTitle: "",
+    lastSyncedAt: "",
+  },
 };
 
 // =============================================================================
@@ -150,6 +171,25 @@ const dom = {
   backupRestoreBtn: document.getElementById("backup-restore-btn"),
   backupRestoreInput: document.getElementById("backup-restore-input"),
 
+  // Google Sheets Backup Sync
+  gsheetSignedOutPanel: document.getElementById("gsheet-signed-out-panel"),
+  gsheetSignedInPanel: document.getElementById("gsheet-signed-in-panel"),
+  gsheetSignInBtn: document.getElementById("gsheet-signin-btn"),
+  gsheetSignOutBtn: document.getElementById("gsheet-signout-btn"),
+  gsheetAccountEmail: document.getElementById("gsheet-account-email"),
+  gsheetAuthNotice: document.getElementById("gsheet-auth-notice"),
+  gsheetConnectForm: document.getElementById("gsheet-connect-form"),
+  gsheetIdInput: document.getElementById("gsheet-id-input"),
+  gsheetConnectBtn: document.getElementById("gsheet-connect-btn"),
+  gsheetCreateBtn: document.getElementById("gsheet-create-btn"),
+  gsheetLinkedMeta: document.getElementById("gsheet-linked-meta"),
+  gsheetLinkedTitle: document.getElementById("gsheet-linked-title"),
+  gsheetLastSynced: document.getElementById("gsheet-last-synced"),
+  gsheetOpenLink: document.getElementById("gsheet-open-link"),
+  gsheetSyncBtn: document.getElementById("gsheet-sync-btn"),
+  gsheetRestoreBtn: document.getElementById("gsheet-restore-btn"),
+  gsheetStatusNotice: document.getElementById("gsheet-status-notice"),
+
   // Edit Modal
   editModal: document.getElementById("edit-modal"),
   editForm: document.getElementById("edit-record-form"),
@@ -164,6 +204,7 @@ const dom = {
 
   // Confirm Modal
   confirmModal: document.getElementById("confirm-modal"),
+  confirmModalTitle: document.getElementById("confirm-modal-title"),
   confirmMessage: document.getElementById("confirm-modal-message"),
   confirmModalClose: document.getElementById("confirm-modal-close"),
   confirmModalCancel: document.getElementById("confirm-modal-cancel"),
@@ -194,6 +235,7 @@ function applyStrings() {
   if (dom.inputOptionTruck) dom.inputOptionTruck.placeholder = STRINGS.optionPlaceholderTruck;
   if (dom.inputOptionForest) dom.inputOptionForest.placeholder = STRINGS.optionPlaceholderForest;
   if (dom.inputOptionKiln) dom.inputOptionKiln.placeholder = STRINGS.optionPlaceholderKiln;
+  if (dom.gsheetIdInput) dom.gsheetIdInput.placeholder = STRINGS.gsheetPlaceholderInput;
 }
 
 function getTodayISO() {
@@ -552,16 +594,20 @@ async function handleRestoreBackupFile(file) {
     return;
   }
 
+  await mergeAndPersistBackup(parsed);
+}
+
+async function mergeAndPersistBackup(parsed) {
   if (!parsed || typeof parsed !== "object") {
     showToast(STRINGS.msgBackupInvalidFile, "error");
-    return;
+    return false;
   }
 
   const hasValidRecords = Array.isArray(parsed.records);
   const hasValidOptions = parsed.options && typeof parsed.options === "object";
   if (!hasValidRecords && !hasValidOptions) {
     showToast(STRINGS.msgBackupInvalidFile, "error");
-    return;
+    return false;
   }
 
   let optionsAdded = 0;
@@ -673,7 +719,7 @@ async function handleRestoreBackupFile(file) {
     } catch (err) {
       console.error("Supabase restore failed:", err);
       showToast(STRINGS.syncErrorSave, "error");
-      return;
+      return false;
     }
   } else {
     let allOptions = [
@@ -726,6 +772,288 @@ async function handleRestoreBackupFile(file) {
       "success"
     );
   }
+  return true;
+}
+
+// =============================================================================
+// Google Sheets Backup Sync (Firebase Auth + In-Memory Token)
+// =============================================================================
+
+function loadSheetsMeta() {
+  try {
+    const raw = localStorage.getItem(LOCAL_STORAGE_KEYS.sheetsMeta);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      state.sheets.spreadsheetId = typeof parsed.spreadsheetId === "string" ? parsed.spreadsheetId : "";
+      state.sheets.spreadsheetTitle = typeof parsed.spreadsheetTitle === "string" ? parsed.spreadsheetTitle : "";
+      state.sheets.lastSyncedAt = typeof parsed.lastSyncedAt === "string" ? parsed.lastSyncedAt : "";
+    }
+  } catch {
+    // Ignore malformed local metadata
+  }
+}
+
+function saveSheetsMeta() {
+  // Persist ONLY non-sensitive spreadsheet metadata (NEVER access tokens)
+  try {
+    localStorage.setItem(
+      LOCAL_STORAGE_KEYS.sheetsMeta,
+      JSON.stringify({
+        spreadsheetId: state.sheets.spreadsheetId,
+        spreadsheetTitle: state.sheets.spreadsheetTitle,
+        lastSyncedAt: state.sheets.lastSyncedAt,
+      })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function setSheetsNotice(el, message, tone = "warning") {
+  if (!el) return;
+  el.classList.remove("is-error", "is-success");
+  if (!message) {
+    el.textContent = "";
+    el.hidden = true;
+    return;
+  }
+  if (tone === "error") el.classList.add("is-error");
+  if (tone === "success") el.classList.add("is-success");
+  el.textContent = message;
+  el.hidden = false;
+}
+
+function formatSyncedTimestamp(isoString) {
+  if (!isoString) return STRINGS.gsheetNeverSynced;
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return isoString;
+  const isoLocal = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  return `${formatDisplayDate(isoLocal)} ${hh}:${mm}`;
+}
+
+function countAllOptions() {
+  return (
+    state.options.truck.length +
+    state.options.forest.length +
+    state.options.kiln.length
+  );
+}
+
+function renderSheetsState() {
+  const signedIn = state.sheets.isSignedIn && Boolean(getSheetsAccessToken());
+  if (dom.gsheetSignedOutPanel) dom.gsheetSignedOutPanel.hidden = signedIn;
+  if (dom.gsheetSignedInPanel) dom.gsheetSignedInPanel.hidden = !signedIn;
+
+  if (dom.gsheetAccountEmail) {
+    dom.gsheetAccountEmail.textContent = state.sheets.user?.email || state.sheets.user?.displayName || "";
+  }
+
+  const hasSheet = Boolean(state.sheets.spreadsheetId);
+  if (dom.gsheetLinkedMeta) dom.gsheetLinkedMeta.hidden = !hasSheet;
+
+  if (hasSheet) {
+    if (dom.gsheetLinkedTitle) {
+      dom.gsheetLinkedTitle.textContent = state.sheets.spreadsheetTitle || state.sheets.spreadsheetId;
+    }
+    if (dom.gsheetLastSynced) {
+      dom.gsheetLastSynced.textContent = formatSyncedTimestamp(state.sheets.lastSyncedAt);
+    }
+    if (dom.gsheetOpenLink) {
+      dom.gsheetOpenLink.href = getSpreadsheetUrl(state.sheets.spreadsheetId);
+    }
+  }
+
+  if (dom.gsheetSyncBtn) dom.gsheetSyncBtn.disabled = !signedIn || !hasSheet;
+  if (dom.gsheetRestoreBtn) dom.gsheetRestoreBtn.disabled = !signedIn || !hasSheet;
+}
+
+function handleSheetsApiError(err) {
+  console.error("Google Sheets API error:", err);
+  if (err?.status === 401) {
+    clearSheetsAccessToken();
+    state.sheets.isSignedIn = false;
+    state.sheets.user = null;
+    renderSheetsState();
+    setSheetsNotice(dom.gsheetAuthNotice, STRINGS.gsheetAuthExpired, "warning");
+    showToast(STRINGS.gsheetAuthExpired, "error");
+    return;
+  }
+  const msg = STRINGS.gsheetMsgError.replace("{detail}", err?.message || "Unknown error");
+  setSheetsNotice(dom.gsheetStatusNotice, msg, "error");
+  showToast(msg, "error");
+}
+
+async function handleSheetsSignIn() {
+  if (dom.gsheetSignInBtn) dom.gsheetSignInBtn.disabled = true;
+  setSheetsNotice(dom.gsheetAuthNotice, "");
+  try {
+    const result = await signInWithGoogleSheets();
+    state.sheets.user = result.user;
+    state.sheets.isSignedIn = true;
+    setSheetsNotice(dom.gsheetStatusNotice, "");
+    renderSheetsState();
+  } catch (err) {
+    console.error("Google sign-in failed:", err);
+    setSheetsNotice(dom.gsheetAuthNotice, STRINGS.gsheetAuthCancelled, "error");
+  } finally {
+    if (dom.gsheetSignInBtn) dom.gsheetSignInBtn.disabled = false;
+  }
+}
+
+async function handleSheetsSignOut() {
+  if (dom.gsheetSignOutBtn) dom.gsheetSignOutBtn.disabled = true;
+  try {
+    await signOutGoogleSheets();
+    state.sheets.user = null;
+    state.sheets.isSignedIn = false;
+    setSheetsNotice(dom.gsheetStatusNotice, "");
+    setSheetsNotice(dom.gsheetAuthNotice, "");
+    renderSheetsState();
+    showToast(STRINGS.gsheetMsgSignedOut, "info");
+  } finally {
+    if (dom.gsheetSignOutBtn) dom.gsheetSignOutBtn.disabled = false;
+  }
+}
+
+async function handleSheetsConnect(e) {
+  e.preventDefault();
+  const spreadsheetId = extractSpreadsheetId(dom.gsheetIdInput?.value || "");
+  if (!spreadsheetId) {
+    setSheetsNotice(dom.gsheetStatusNotice, STRINGS.gsheetInvalidSpreadsheetId, "error");
+    dom.gsheetIdInput?.focus();
+    return;
+  }
+
+  if (dom.gsheetConnectBtn) dom.gsheetConnectBtn.disabled = true;
+  setSheetsNotice(dom.gsheetStatusNotice, "");
+  try {
+    const meta = await fetchSpreadsheetMeta(spreadsheetId);
+    const isSameSheet = meta.spreadsheetId === state.sheets.spreadsheetId;
+    state.sheets.spreadsheetId = meta.spreadsheetId;
+    state.sheets.spreadsheetTitle = meta.title;
+    if (!isSameSheet) {
+      state.sheets.lastSyncedAt = "";
+    }
+    saveSheetsMeta();
+    if (dom.gsheetIdInput) dom.gsheetIdInput.value = "";
+    renderSheetsState();
+    const msg = STRINGS.gsheetMsgConnected.replace("{title}", meta.title);
+    setSheetsNotice(dom.gsheetStatusNotice, msg, "success");
+    showToast(msg, "success");
+  } catch (err) {
+    handleSheetsApiError(err);
+  } finally {
+    if (dom.gsheetConnectBtn) dom.gsheetConnectBtn.disabled = false;
+  }
+}
+
+async function handleSheetsCreateNew() {
+  if (dom.gsheetCreateBtn) dom.gsheetCreateBtn.disabled = true;
+  setSheetsNotice(dom.gsheetStatusNotice, "");
+  try {
+    const title = `${STRINGS.gsheetDefaultSheetNamePrefix} (${getTodayISO()})`;
+    const meta = await createBackupSpreadsheet(title);
+    state.sheets.spreadsheetId = meta.spreadsheetId;
+    state.sheets.spreadsheetTitle = meta.title;
+    state.sheets.lastSyncedAt = "";
+    saveSheetsMeta();
+    renderSheetsState();
+    const msg = STRINGS.gsheetMsgCreated.replace("{title}", meta.title);
+    setSheetsNotice(dom.gsheetStatusNotice, msg, "success");
+    showToast(msg, "success");
+  } catch (err) {
+    handleSheetsApiError(err);
+  } finally {
+    if (dom.gsheetCreateBtn) dom.gsheetCreateBtn.disabled = false;
+  }
+}
+
+function handleSheetsSyncRequest() {
+  if (!state.sheets.spreadsheetId) return;
+  const title = state.sheets.spreadsheetTitle || state.sheets.spreadsheetId;
+  const recordsCount = state.records.length;
+  const optionsCount = countAllOptions();
+
+  const message = STRINGS.gsheetConfirmSyncMessage
+    .replace("{title}", title)
+    .replace("{recordsCount}", String(recordsCount))
+    .replace("{optionsCount}", String(optionsCount));
+
+  openConfirmModal(
+    message,
+    async () => {
+      if (dom.gsheetSyncBtn) dom.gsheetSyncBtn.disabled = true;
+      if (dom.gsheetRestoreBtn) dom.gsheetRestoreBtn.disabled = true;
+      setSheetsNotice(dom.gsheetStatusNotice, "");
+      try {
+        const result = await writeBackupToSpreadsheet(
+          state.sheets.spreadsheetId,
+          state.records,
+          state.options
+        );
+        state.sheets.spreadsheetTitle = result.title;
+        state.sheets.lastSyncedAt = new Date().toISOString();
+        saveSheetsMeta();
+        renderSheetsState();
+        const msg = STRINGS.gsheetMsgSynced
+          .replace("{recordsCount}", String(result.recordsCount))
+          .replace("{optionsCount}", String(result.optionsCount));
+        setSheetsNotice(dom.gsheetStatusNotice, msg, "success");
+        showToast(msg, "success");
+      } catch (err) {
+        handleSheetsApiError(err);
+      } finally {
+        renderSheetsState();
+      }
+    },
+    {
+      title: STRINGS.gsheetConfirmSyncTitle,
+      confirmLabel: STRINGS.gsheetConfirmSyncBtn,
+      isDanger: false,
+    }
+  );
+}
+
+function handleSheetsRestoreRequest() {
+  if (!state.sheets.spreadsheetId) return;
+  const title = state.sheets.spreadsheetTitle || state.sheets.spreadsheetId;
+  const message = STRINGS.gsheetConfirmRestoreMessage.replace("{title}", title);
+
+  openConfirmModal(
+    message,
+    async () => {
+      if (dom.gsheetSyncBtn) dom.gsheetSyncBtn.disabled = true;
+      if (dom.gsheetRestoreBtn) dom.gsheetRestoreBtn.disabled = true;
+      setSheetsNotice(dom.gsheetStatusNotice, "");
+      try {
+        const sheetData = await readBackupFromSpreadsheet(state.sheets.spreadsheetId);
+        if (!sheetData.hasTabs) {
+          setSheetsNotice(dom.gsheetStatusNotice, STRINGS.gsheetNoTabsFound, "warning");
+          showToast(STRINGS.gsheetNoTabsFound, "error");
+          return;
+        }
+        state.sheets.spreadsheetTitle = sheetData.title;
+        saveSheetsMeta();
+        renderSheetsState();
+        await mergeAndPersistBackup({
+          records: sheetData.records,
+          options: sheetData.options,
+        });
+      } catch (err) {
+        handleSheetsApiError(err);
+      } finally {
+        renderSheetsState();
+      }
+    },
+    {
+      title: STRINGS.gsheetConfirmRestoreTitle,
+      confirmLabel: STRINGS.gsheetConfirmRestoreBtn,
+      isDanger: false,
+    }
+  );
 }
 
 // =============================================================================
@@ -1536,9 +1864,20 @@ function closeEditModal() {
   }
 }
 
-function openConfirmModal(message, onConfirm) {
+function openConfirmModal(message, onConfirm, options = {}) {
   if (!dom.confirmModal) return;
+  const {
+    title = STRINGS.confirmModalTitle,
+    confirmLabel = STRINGS.btnConfirmDelete,
+    isDanger = true,
+  } = options;
+
+  if (dom.confirmModalTitle) dom.confirmModalTitle.textContent = title;
   dom.confirmMessage.textContent = message;
+  dom.confirmModalProceed.textContent = confirmLabel;
+  dom.confirmModalProceed.classList.toggle("btn-danger", isDanger);
+  dom.confirmModalProceed.classList.toggle("btn-primary", !isDanger);
+
   state.pendingConfirmAction = onConfirm;
   dom.confirmModal.hidden = false;
   dom.confirmModalProceed.focus();
@@ -1889,6 +2228,14 @@ function bindEvents() {
     }
   });
 
+  // Google Sheets Backup Sync Actions
+  dom.gsheetSignInBtn?.addEventListener("click", handleSheetsSignIn);
+  dom.gsheetSignOutBtn?.addEventListener("click", handleSheetsSignOut);
+  dom.gsheetConnectForm?.addEventListener("submit", handleSheetsConnect);
+  dom.gsheetCreateBtn?.addEventListener("click", handleSheetsCreateNew);
+  dom.gsheetSyncBtn?.addEventListener("click", handleSheetsSyncRequest);
+  dom.gsheetRestoreBtn?.addEventListener("click", handleSheetsRestoreRequest);
+
   // Dropdown Options Management Forms (Under Table)
   document.querySelectorAll(".option-add-form").forEach((form) => {
     form.addEventListener("submit", async (e) => {
@@ -2028,6 +2375,20 @@ function init() {
   if (dom.addDate) {
     dom.addDate.value = getTodayISO();
   }
+  loadSheetsMeta();
+  renderSheetsState();
+  initSheetsAuth(
+    (user) => {
+      state.sheets.user = user;
+      state.sheets.isSignedIn = true;
+      renderSheetsState();
+    },
+    () => {
+      state.sheets.user = null;
+      state.sheets.isSignedIn = false;
+      renderSheetsState();
+    }
+  );
   bindEvents();
   loadInitialData();
 
