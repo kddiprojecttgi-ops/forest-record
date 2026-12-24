@@ -29,6 +29,8 @@ const LOCAL_STORAGE_KEYS = {
 
 const PAGE_SIZE = 50;
 const REMARKS_DEBOUNCE_MS = 120;
+const REQUEST_TIMEOUT_MS = 15000;
+const SUPABASE_FETCH_PAGE_SIZE = 1000;
 const NATURAL_COLLATOR = new Intl.Collator(undefined, {
   numeric: true,
   sensitivity: "base",
@@ -64,6 +66,9 @@ const state = {
   isPrinting: false,
   currentPage: 1,
   paidCurrentPage: 1,
+  filteredTotalPages: 1,
+  paidTotalPages: 1,
+  loadRequestId: 0,
   pendingConfirmAction: null,
 };
 
@@ -159,8 +164,10 @@ const dom = {
   editForest: document.getElementById("edit-forest"),
   editKiln: document.getElementById("edit-kiln"),
   editRemarks: document.getElementById("edit-remarks"),
+  editSaveBtn: document.getElementById("edit-record-save"),
   editModalClose: document.getElementById("edit-modal-close"),
   editModalCancel: document.getElementById("edit-modal-cancel"),
+  sortButtons: Array.from(document.querySelectorAll(".sort-btn")),
 
   // Confirm Modal
   confirmModal: document.getElementById("confirm-modal"),
@@ -243,23 +250,53 @@ async function supabaseRequest(path, options = {}) {
     ...(options.headers || {}),
   };
 
-  const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
-    method: options.method || "GET",
-    headers,
-    body: options.body ? JSON.stringify(options.body) : undefined,
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
-  if (!response.ok) {
-    const errText = await response.text().catch(() => "");
-    throw new Error(`Supabase HTTP ${response.status}: ${errText}`);
+  try {
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+      method: options.method || "GET",
+      headers,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const errText = await response.text().catch(() => "");
+      throw new Error(`Supabase HTTP ${response.status}: ${errText}`);
+    }
+
+    if (response.status === 204) {
+      return null;
+    }
+
+    const text = await response.text();
+    return text ? JSON.parse(text) : null;
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error("Supabase request timed out");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
   }
+}
 
-  if (response.status === 204) {
-    return null;
+async function fetchAllSupabaseRows(table, queryString) {
+  const allRows = [];
+  for (let offset = 0; ; offset += SUPABASE_FETCH_PAGE_SIZE) {
+    const rangeEnd = offset + SUPABASE_FETCH_PAGE_SIZE - 1;
+    const batch = await supabaseRequest(`${table}?${queryString}`, {
+      headers: {
+        Range: `${offset}-${rangeEnd}`,
+        "Range-Unit": "items",
+      },
+    });
+    if (!Array.isArray(batch) || batch.length === 0) break;
+    allRows.push(...batch);
+    if (batch.length < SUPABASE_FETCH_PAGE_SIZE) break;
   }
-
-  const text = await response.text();
-  return text ? JSON.parse(text) : null;
+  return allRows;
 }
 
 function loadFromLocalStorage() {
@@ -321,44 +358,50 @@ function setStorageMode(mode) {
 }
 
 async function loadInitialData() {
+  const requestId = ++state.loadRequestId;
   state.isLoading = true;
   state.currentPage = 1;
   state.paidCurrentPage = 1;
+  if (dom.retrySyncBtn) dom.retrySyncBtn.disabled = true;
   setStorageMode("connecting");
   renderTable();
   renderPaidTable();
 
   try {
     const [recordsData, optionsData] = await Promise.all([
-      supabaseRequest(`${TABLES.records}?select=*&order=record_date.desc,created_at.desc`),
-      supabaseRequest(`${TABLES.options}?select=*&order=created_at.asc`),
+      fetchAllSupabaseRows(TABLES.records, "select=*&order=record_date.desc,created_at.desc"),
+      fetchAllSupabaseRows(TABLES.options, "select=*&order=created_at.asc"),
     ]);
 
-    state.records = Array.isArray(recordsData) ? recordsData : [];
+    if (requestId !== state.loadRequestId) return;
+
+    state.records = recordsData;
     state.options = { truck: [], forest: [], kiln: [] };
 
-    if (Array.isArray(optionsData)) {
-      optionsData.forEach((item) => {
-        if (item && state.options[item.category]) {
-          state.options[item.category].push({
-            id: item.id,
-            category: item.category,
-            value: item.value,
-          });
-        }
-      });
-    }
+    optionsData.forEach((item) => {
+      if (item && state.options[item.category]) {
+        state.options[item.category].push({
+          id: item.id,
+          category: item.category,
+          value: item.value,
+        });
+      }
+    });
 
     setStorageMode("supabase");
     // Mirror latest snapshot to localStorage for resilience
     saveToLocalStorage();
   } catch (err) {
+    if (requestId !== state.loadRequestId) return;
     console.warn("Falling back to LocalStorage:", err);
     setStorageMode("local");
     loadFromLocalStorage();
   } finally {
-    state.isLoading = false;
-    renderAll();
+    if (requestId === state.loadRequestId) {
+      state.isLoading = false;
+      if (dom.retrySyncBtn) dom.retrySyncBtn.disabled = false;
+      renderAll();
+    }
   }
 }
 
@@ -1092,7 +1135,7 @@ function renderOptionManagers() {
 }
 
 function renderSortIndicators() {
-  document.querySelectorAll(".sort-btn").forEach((btn) => {
+  dom.sortButtons.forEach((btn) => {
     const col = btn.getAttribute("data-sort-col");
     if (col === state.sort.column) {
       btn.setAttribute("data-sort-dir", state.sort.direction);
@@ -1114,7 +1157,6 @@ function createTableStateRow(colSpan, { loading = false, title = "", desc = "" }
   if (loading) {
     const bar = document.createElement("div");
     bar.className = "skeleton-bar";
-    bar.style.marginBottom = "10px";
     box.appendChild(bar);
   } else if (title) {
     const titleEl = document.createElement("p");
@@ -1160,6 +1202,7 @@ function renderTable() {
   }
 
   if (visibleRecords.length === 0) {
+    state.filteredTotalPages = 1;
     if (dom.tablePagination) dom.tablePagination.hidden = true;
     dom.recordsTbody.replaceChildren(
       createTableStateRow(7, {
@@ -1172,6 +1215,7 @@ function renderTable() {
 
   const totalVisible = visibleRecords.length;
   const totalPages = Math.max(1, Math.ceil(totalVisible / PAGE_SIZE));
+  state.filteredTotalPages = totalPages;
   if (state.currentPage > totalPages) {
     state.currentPage = totalPages;
   } else if (state.currentPage < 1) {
@@ -1413,11 +1457,12 @@ function renderPaidTable() {
   }
 
   if (paidRecords.length === 0) {
+    state.paidTotalPages = 1;
     if (dom.paidTablePagination) dom.paidTablePagination.hidden = true;
     dom.paidRecordsTbody.replaceChildren(
       createTableStateRow(4, {
         title: STRINGS.emptyStateTitle,
-        desc: "ငွေရှင်းပြီး (ရှင်းပြီး / ရှင်ပြီး) မှတ်တမ်း မရှိသေးပါ။",
+        desc: STRINGS.paidEmptyDesc,
       })
     );
     return;
@@ -1425,6 +1470,7 @@ function renderPaidTable() {
 
   const totalVisible = paidRecords.length;
   const totalPages = Math.max(1, Math.ceil(totalVisible / PAGE_SIZE));
+  state.paidTotalPages = totalPages;
   if (state.paidCurrentPage > totalPages) {
     state.paidCurrentPage = totalPages;
   } else if (state.paidCurrentPage < 1) {
@@ -1800,8 +1846,7 @@ function bindEvents() {
   });
 
   dom.paginationNextBtn?.addEventListener("click", () => {
-    const totalPages = Math.max(1, Math.ceil(getFilteredAndSortedRecords().length / PAGE_SIZE));
-    if (state.currentPage >= totalPages) return;
+    if (state.currentPage >= state.filteredTotalPages) return;
     state.currentPage += 1;
     renderTable();
     dom.recordsSection?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1816,15 +1861,14 @@ function bindEvents() {
   });
 
   dom.paidPaginationNextBtn?.addEventListener("click", () => {
-    const totalPages = Math.max(1, Math.ceil(getPaidRecords().length / PAGE_SIZE));
-    if (state.paidCurrentPage >= totalPages) return;
+    if (state.paidCurrentPage >= state.paidTotalPages) return;
     state.paidCurrentPage += 1;
     renderPaidTable();
     dom.paidSection?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
   // Column Sorting
-  document.querySelectorAll(".sort-btn").forEach((btn) => {
+  dom.sortButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
       const col = btn.getAttribute("data-sort-col");
       if (!col) return;
@@ -1943,8 +1987,7 @@ function bindEvents() {
       return;
     }
 
-    const saveBtn = document.getElementById("edit-record-save");
-    if (saveBtn) saveBtn.disabled = true;
+    if (dom.editSaveBtn) dom.editSaveBtn.disabled = true;
     try {
       await updateRecord(id, {
         record_date,
@@ -1959,7 +2002,7 @@ function bindEvents() {
       renderPaidTable();
       showToast(STRINGS.msgRecordUpdated, "success");
     } finally {
-      if (saveBtn) saveBtn.disabled = false;
+      if (dom.editSaveBtn) dom.editSaveBtn.disabled = false;
     }
   });
 

@@ -859,6 +859,7 @@ input[type="date"].form-control {
   display: inline-block;
   width: 80%;
   height: 14px;
+  margin-bottom: 10px;
   border-radius: 4px;
   background: linear-gradient(90deg, #eceee7 25%, #f5f6f2 50%, #eceee7 75%);
   background-size: 200% 100%;

@@ -79,6 +79,7 @@ export const STRINGS = {
   emptyStateDesc: "အထက်ပါ ဖောင်မှတစ်ဆင့် ထင်းကားမှတ်တမ်းအသစ် ထည့်သွင်းနိုင်ပါသည်။",
   filteredEmptyTitle: "ရှာဖွေမှုနှင့် ကိုက်ညီသော မှတ်တမ်း မတွေ့ပါ",
   filteredEmptyDesc: "စစ်ထုတ်ထားသော စာသားများကို ပြန်လည်ရှင်းလင်းပြီး ထပ်မံကြည့်ရှုပါ။",
+  paidEmptyDesc: "ငွေရှင်းပြီး (ရှင်းပြီး / ရှင်ပြီး) မှတ်တမ်း မရှိသေးပါ။",
 
   // Dropdown Options Management Form (Under Table)
   optionsSectionTitle: "ရွေးချယ်မှုစာရင်းများ စီမံခန့်ခွဲရန်",
