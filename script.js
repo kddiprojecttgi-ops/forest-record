@@ -9,19 +9,6 @@
  */
 
 import { STRINGS } from "./strings.js";
-import {
-  initSheetsAuth,
-  signInWithGoogleSheets,
-  signOutGoogleSheets,
-  getSheetsAccessToken,
-  clearSheetsAccessToken,
-  extractSpreadsheetId,
-  getSpreadsheetUrl,
-  fetchSpreadsheetMeta,
-  createBackupSpreadsheet,
-  writeBackupToSpreadsheet,
-  readBackupFromSpreadsheet,
-} from "./google-sheets.js";
 
 // =============================================================================
 // Supabase Configuration
@@ -38,24 +25,10 @@ const TABLES = {
 const LOCAL_STORAGE_KEYS = {
   records: "forest_records_v1",
   options: "forest_dropdown_options_v1",
-  sheetsMeta: "forest_sheets_backup_meta_v1",
 };
 
 const PAGE_SIZE = 50;
 const REMARKS_DEBOUNCE_MS = 120;
-const REQUEST_TIMEOUT_MS = 15000;
-const SUPABASE_FETCH_PAGE_SIZE = 1000;
-const BACKUP_BATCH_SIZE = 100;
-const MAX_BACKUP_FILE_BYTES = 10 * 1024 * 1024;
-const VALID_OPTION_CATEGORIES = ["truck", "forest", "kiln"];
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const FIELD_LIMITS = {
-  truck: 120,
-  forest: 120,
-  kiln: 120,
-  remarks: 500,
-  option: 120,
-};
 const NATURAL_COLLATOR = new Intl.Collator(undefined, {
   numeric: true,
   sensitivity: "base",
@@ -92,18 +65,6 @@ const state = {
   currentPage: 1,
   paidCurrentPage: 1,
   pendingConfirmAction: null,
-  lastFilteredCount: 0,
-  lastPaidCount: 0,
-  loadRequestId: 0,
-  lastFocusedElement: null,
-  isConfirmRunning: false,
-  sheets: {
-    user: null,
-    isSignedIn: false,
-    spreadsheetId: "",
-    spreadsheetTitle: "",
-    lastSyncedAt: "",
-  },
 };
 
 // =============================================================================
@@ -189,25 +150,6 @@ const dom = {
   backupRestoreBtn: document.getElementById("backup-restore-btn"),
   backupRestoreInput: document.getElementById("backup-restore-input"),
 
-  // Google Sheets Backup Sync
-  gsheetSignedOutPanel: document.getElementById("gsheet-signed-out-panel"),
-  gsheetSignedInPanel: document.getElementById("gsheet-signed-in-panel"),
-  gsheetSignInBtn: document.getElementById("gsheet-signin-btn"),
-  gsheetSignOutBtn: document.getElementById("gsheet-signout-btn"),
-  gsheetAccountEmail: document.getElementById("gsheet-account-email"),
-  gsheetAuthNotice: document.getElementById("gsheet-auth-notice"),
-  gsheetConnectForm: document.getElementById("gsheet-connect-form"),
-  gsheetIdInput: document.getElementById("gsheet-id-input"),
-  gsheetConnectBtn: document.getElementById("gsheet-connect-btn"),
-  gsheetCreateBtn: document.getElementById("gsheet-create-btn"),
-  gsheetLinkedMeta: document.getElementById("gsheet-linked-meta"),
-  gsheetLinkedTitle: document.getElementById("gsheet-linked-title"),
-  gsheetLastSynced: document.getElementById("gsheet-last-synced"),
-  gsheetOpenLink: document.getElementById("gsheet-open-link"),
-  gsheetSyncBtn: document.getElementById("gsheet-sync-btn"),
-  gsheetRestoreBtn: document.getElementById("gsheet-restore-btn"),
-  gsheetStatusNotice: document.getElementById("gsheet-status-notice"),
-
   // Edit Modal
   editModal: document.getElementById("edit-modal"),
   editForm: document.getElementById("edit-record-form"),
@@ -217,20 +159,15 @@ const dom = {
   editForest: document.getElementById("edit-forest"),
   editKiln: document.getElementById("edit-kiln"),
   editRemarks: document.getElementById("edit-remarks"),
-  editSaveBtn: document.getElementById("edit-record-save"),
   editModalClose: document.getElementById("edit-modal-close"),
   editModalCancel: document.getElementById("edit-modal-cancel"),
 
   // Confirm Modal
   confirmModal: document.getElementById("confirm-modal"),
-  confirmModalTitle: document.getElementById("confirm-modal-title"),
   confirmMessage: document.getElementById("confirm-modal-message"),
   confirmModalClose: document.getElementById("confirm-modal-close"),
   confirmModalCancel: document.getElementById("confirm-modal-cancel"),
   confirmModalProceed: document.getElementById("confirm-modal-proceed"),
-
-  // Cached Sort Controls
-  sortButtons: Array.from(document.querySelectorAll(".sort-btn")),
 
   // Toast Container
   toastContainer: document.getElementById("toast-container"),
@@ -257,35 +194,14 @@ function applyStrings() {
   if (dom.inputOptionTruck) dom.inputOptionTruck.placeholder = STRINGS.optionPlaceholderTruck;
   if (dom.inputOptionForest) dom.inputOptionForest.placeholder = STRINGS.optionPlaceholderForest;
   if (dom.inputOptionKiln) dom.inputOptionKiln.placeholder = STRINGS.optionPlaceholderKiln;
-  if (dom.gsheetIdInput) dom.gsheetIdInput.placeholder = STRINGS.gsheetPlaceholderInput;
-}
-
-function formatDateISO(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
 }
 
 function getTodayISO() {
-  return formatDateISO(new Date());
-}
-
-function isValidISODate(value) {
-  if (typeof value !== "string" || !ISO_DATE_PATTERN.test(value)) return false;
-  const [y, m, d] = value.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return (
-    dt.getUTCFullYear() === y &&
-    dt.getUTCMonth() === m - 1 &&
-    dt.getUTCDate() === d
-  );
-}
-
-function formatTemplate(template, vars) {
-  return String(template || "").replace(/\{(\w+)\}/g, (_, key) =>
-    vars[key] !== undefined && vars[key] !== null ? String(vars[key]) : ""
-  );
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 /**
@@ -327,53 +243,23 @@ async function supabaseRequest(path, options = {}) {
     ...(options.headers || {}),
   };
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    method: options.method || "GET",
+    headers,
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
 
-  try {
-    const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
-      method: options.method || "GET",
-      headers,
-      body: options.body ? JSON.stringify(options.body) : undefined,
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      const errText = await response.text().catch(() => "");
-      throw new Error(`Supabase HTTP ${response.status}: ${errText}`);
-    }
-
-    if (response.status === 204) {
-      return null;
-    }
-
-    const text = await response.text();
-    return text ? JSON.parse(text) : null;
-  } catch (err) {
-    if (err?.name === "AbortError") {
-      throw new Error("Supabase request timed out");
-    }
-    throw err;
-  } finally {
-    clearTimeout(timeoutId);
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "");
+    throw new Error(`Supabase HTTP ${response.status}: ${errText}`);
   }
-}
 
-async function fetchAllSupabaseRows(table, queryString) {
-  const allRows = [];
-  for (let offset = 0; ; offset += SUPABASE_FETCH_PAGE_SIZE) {
-    const rangeEnd = offset + SUPABASE_FETCH_PAGE_SIZE - 1;
-    const batch = await supabaseRequest(`${table}?${queryString}`, {
-      headers: {
-        Range: `${offset}-${rangeEnd}`,
-        "Range-Unit": "items",
-      },
-    });
-    if (!Array.isArray(batch) || batch.length === 0) break;
-    allRows.push(...batch);
-    if (batch.length < SUPABASE_FETCH_PAGE_SIZE) break;
+  if (response.status === 204) {
+    return null;
   }
-  return allRows;
+
+  const text = await response.text();
+  return text ? JSON.parse(text) : null;
 }
 
 function loadFromLocalStorage() {
@@ -435,49 +321,44 @@ function setStorageMode(mode) {
 }
 
 async function loadInitialData() {
-  const requestId = ++state.loadRequestId;
   state.isLoading = true;
   state.currentPage = 1;
   state.paidCurrentPage = 1;
-  if (dom.retrySyncBtn) dom.retrySyncBtn.disabled = true;
   setStorageMode("connecting");
   renderTable();
   renderPaidTable();
 
   try {
     const [recordsData, optionsData] = await Promise.all([
-      fetchAllSupabaseRows(TABLES.records, "select=*&order=record_date.desc,created_at.desc"),
-      fetchAllSupabaseRows(TABLES.options, "select=*&order=created_at.asc"),
+      supabaseRequest(`${TABLES.records}?select=*&order=record_date.desc,created_at.desc`),
+      supabaseRequest(`${TABLES.options}?select=*&order=created_at.asc`),
     ]);
 
-    if (requestId !== state.loadRequestId) return;
-
-    state.records = recordsData;
+    state.records = Array.isArray(recordsData) ? recordsData : [];
     state.options = { truck: [], forest: [], kiln: [] };
 
-    optionsData.forEach((item) => {
-      if (item && VALID_OPTION_CATEGORIES.includes(item.category)) {
-        state.options[item.category].push({
-          id: item.id,
-          category: item.category,
-          value: item.value,
-        });
-      }
-    });
+    if (Array.isArray(optionsData)) {
+      optionsData.forEach((item) => {
+        if (item && state.options[item.category]) {
+          state.options[item.category].push({
+            id: item.id,
+            category: item.category,
+            value: item.value,
+          });
+        }
+      });
+    }
 
     setStorageMode("supabase");
+    // Mirror latest snapshot to localStorage for resilience
     saveToLocalStorage();
   } catch (err) {
-    if (requestId !== state.loadRequestId) return;
     console.warn("Falling back to LocalStorage:", err);
     setStorageMode("local");
     loadFromLocalStorage();
   } finally {
-    if (requestId === state.loadRequestId) {
-      state.isLoading = false;
-      if (dom.retrySyncBtn) dom.retrySyncBtn.disabled = false;
-      renderAll();
-    }
+    state.isLoading = false;
+    renderAll();
   }
 }
 
@@ -494,14 +375,13 @@ async function createRecord(payload) {
         body: payload,
       });
       const created = Array.isArray(inserted) ? inserted[0] : inserted;
-      if (!created) {
-        throw new Error("Supabase returned no inserted record");
+      if (created) {
+        state.records.unshift(created);
+        saveToLocalStorage();
+        return created;
       }
-      state.records.unshift(created);
-      state.records.sort(compareRecordsByDateDesc);
-      saveToLocalStorage();
-      return created;
     } catch (err) {
+      console.error("Supabase createRecord failed:", err);
       showToast(STRINGS.syncErrorSave, "error");
       throw err;
     }
@@ -513,7 +393,6 @@ async function createRecord(payload) {
     created_at: new Date().toISOString(),
   };
   state.records.unshift(localRecord);
-  state.records.sort(compareRecordsByDateDesc);
   saveToLocalStorage();
   return localRecord;
 }
@@ -527,17 +406,14 @@ async function updateRecord(id, payload) {
         body: payload,
       });
       const row = Array.isArray(updated) ? updated[0] : updated;
-      if (!row) {
-        throw new Error("Supabase returned no updated record");
-      }
       const idx = state.records.findIndex((r) => String(r.id) === String(id));
-      if (idx !== -1) {
+      if (idx !== -1 && row) {
         state.records[idx] = row;
       }
-      state.records.sort(compareRecordsByDateDesc);
       saveToLocalStorage();
       return row;
     } catch (err) {
+      console.error("Supabase updateRecord failed:", err);
       showToast(STRINGS.syncErrorSave, "error");
       throw err;
     }
@@ -546,7 +422,6 @@ async function updateRecord(id, payload) {
   const idx = state.records.findIndex((r) => String(r.id) === String(id));
   if (idx !== -1) {
     state.records[idx] = { ...state.records[idx], ...payload };
-    state.records.sort(compareRecordsByDateDesc);
     saveToLocalStorage();
     return state.records[idx];
   }
@@ -560,6 +435,7 @@ async function deleteRecord(id) {
         method: "DELETE",
       });
     } catch (err) {
+      console.error("Supabase deleteRecord failed:", err);
       showToast(STRINGS.syncErrorSave, "error");
       throw err;
     }
@@ -570,10 +446,6 @@ async function deleteRecord(id) {
 }
 
 async function createOption(category, value) {
-  if (!VALID_OPTION_CATEGORIES.includes(category)) {
-    throw new Error("Invalid option category");
-  }
-
   if (state.storageMode === "supabase") {
     try {
       const inserted = await supabaseRequest(TABLES.options, {
@@ -582,13 +454,13 @@ async function createOption(category, value) {
         body: { category, value },
       });
       const created = Array.isArray(inserted) ? inserted[0] : inserted;
-      if (!created) {
-        throw new Error("Supabase returned no inserted option");
+      if (created) {
+        state.options[category].push(created);
+        saveToLocalStorage();
+        return created;
       }
-      state.options[category].push(created);
-      saveToLocalStorage();
-      return created;
     } catch (err) {
+      console.error("Supabase createOption failed:", err);
       showToast(STRINGS.syncErrorSave, "error");
       throw err;
     }
@@ -616,6 +488,7 @@ async function deleteOption(category, id) {
         method: "DELETE",
       });
     } catch (err) {
+      console.error("Supabase deleteOption failed:", err);
       showToast(STRINGS.syncErrorSave, "error");
       throw err;
     }
@@ -669,10 +542,6 @@ function handleDownloadBackup() {
 
 async function handleRestoreBackupFile(file) {
   if (!file) return;
-  if (file.size > MAX_BACKUP_FILE_BYTES) {
-    showToast(STRINGS.msgBackupFileTooLarge, "error");
-    return;
-  }
 
   let parsed;
   try {
@@ -683,20 +552,16 @@ async function handleRestoreBackupFile(file) {
     return;
   }
 
-  await mergeAndPersistBackup(parsed);
-}
-
-async function mergeAndPersistBackup(parsed) {
   if (!parsed || typeof parsed !== "object") {
     showToast(STRINGS.msgBackupInvalidFile, "error");
-    return false;
+    return;
   }
 
   const hasValidRecords = Array.isArray(parsed.records);
   const hasValidOptions = parsed.options && typeof parsed.options === "object";
   if (!hasValidRecords && !hasValidOptions) {
     showToast(STRINGS.msgBackupInvalidFile, "error");
-    return false;
+    return;
   }
 
   let optionsAdded = 0;
@@ -704,9 +569,10 @@ async function mergeAndPersistBackup(parsed) {
   let skippedCount = 0;
 
   // 1. Restore Dropdown Options (skip duplicates by category + case-insensitive value)
+  const optionCategories = ["truck", "forest", "kiln"];
   const newOptionsToInsert = [];
 
-  VALID_OPTION_CATEGORIES.forEach((cat) => {
+  optionCategories.forEach((cat) => {
     const incomingList = Array.isArray(parsed.options?.[cat]) ? parsed.options[cat] : [];
     const existingValues = new Set(
       state.options[cat].map((opt) => (opt?.value || "").toString().trim().toLowerCase())
@@ -714,7 +580,7 @@ async function mergeAndPersistBackup(parsed) {
 
     incomingList.forEach((item) => {
       const val = (typeof item === "string" ? item : item?.value || "").toString().trim();
-      if (!val || val.length > FIELD_LIMITS.option) return;
+      if (!val) return;
       const key = val.toLowerCase();
       if (existingValues.has(key)) {
         skippedCount += 1;
@@ -741,16 +607,7 @@ async function mergeAndPersistBackup(parsed) {
     const kiln_number = (rec.kiln_number || "").toString().trim();
     const remarks = (rec.remarks || "").toString().trim();
 
-    if (
-      !isValidISODate(record_date) ||
-      !truck_number ||
-      !wood_forest ||
-      !kiln_number ||
-      truck_number.length > FIELD_LIMITS.truck ||
-      wood_forest.length > FIELD_LIMITS.forest ||
-      kiln_number.length > FIELD_LIMITS.kiln ||
-      remarks.length > FIELD_LIMITS.remarks
-    ) {
+    if (!record_date || !truck_number || !wood_forest || !kiln_number) {
       return;
     }
 
@@ -774,16 +631,15 @@ async function mergeAndPersistBackup(parsed) {
   // 3. Persist new options and records to Supabase or LocalStorage
   if (state.storageMode === "supabase") {
     try {
-      for (let i = 0; i < newOptionsToInsert.length; i += BACKUP_BATCH_SIZE) {
-        const chunk = newOptionsToInsert.slice(i, i + BACKUP_BATCH_SIZE);
+      if (newOptionsToInsert.length > 0) {
         const insertedOpts = await supabaseRequest(TABLES.options, {
           method: "POST",
           headers: { Prefer: "return=representation" },
-          body: chunk,
+          body: newOptionsToInsert,
         });
         const optRows = Array.isArray(insertedOpts) ? insertedOpts : [];
         optRows.forEach((row) => {
-          if (row && VALID_OPTION_CATEGORIES.includes(row.category)) {
+          if (row && state.options[row.category]) {
             state.options[row.category].push({
               id: row.id,
               category: row.category,
@@ -792,34 +648,35 @@ async function mergeAndPersistBackup(parsed) {
             optionsAdded += 1;
           }
         });
-        saveToLocalStorage();
       }
 
-      for (let i = 0; i < newRecordsToInsert.length; i += BACKUP_BATCH_SIZE) {
-        const chunk = newRecordsToInsert.slice(i, i + BACKUP_BATCH_SIZE);
-        const insertedRecs = await supabaseRequest(TABLES.records, {
-          method: "POST",
-          headers: { Prefer: "return=representation" },
-          body: chunk,
-        });
-        const recRows = Array.isArray(insertedRecs) ? insertedRecs : [];
-        recRows.forEach((row) => {
-          if (row) {
-            state.records.push(row);
-            recordsAdded += 1;
-          }
-        });
-        saveToLocalStorage();
+      if (newRecordsToInsert.length > 0) {
+        const chunkSize = 100;
+        for (let i = 0; i < newRecordsToInsert.length; i += chunkSize) {
+          const chunk = newRecordsToInsert.slice(i, i + chunkSize);
+          const insertedRecs = await supabaseRequest(TABLES.records, {
+            method: "POST",
+            headers: { Prefer: "return=representation" },
+            body: chunk,
+          });
+          const recRows = Array.isArray(insertedRecs) ? insertedRecs : [];
+          recRows.forEach((row) => {
+            if (row) {
+              state.records.push(row);
+              recordsAdded += 1;
+            }
+          });
+        }
       }
-    } catch {
-      state.records.sort(compareRecordsByDateDesc);
+
       saveToLocalStorage();
-      renderAll();
+    } catch (err) {
+      console.error("Supabase restore failed:", err);
       showToast(STRINGS.syncErrorSave, "error");
-      return false;
+      return;
     }
   } else {
-    const allOptions = [
+    let allOptions = [
       ...state.options.truck,
       ...state.options.forest,
       ...state.options.kiln,
@@ -848,330 +705,27 @@ async function mergeAndPersistBackup(parsed) {
     saveToLocalStorage();
   }
 
+  // Keep records sorted newest-first after restore
   state.records.sort(compareRecordsByDateDesc);
+
   state.currentPage = 1;
   state.paidCurrentPage = 1;
   renderAll();
 
   if (recordsAdded === 0 && optionsAdded === 0) {
-    showToast(formatTemplate(STRINGS.msgBackupAllDuplicates, { skipped: skippedCount }), "info");
+    showToast(
+      STRINGS.msgBackupAllDuplicates.replace("{skipped}", String(skippedCount)),
+      "info"
+    );
   } else {
     showToast(
-      formatTemplate(STRINGS.msgBackupRestored, {
-        recordsAdded,
-        optionsAdded,
-        skipped: skippedCount,
-      }),
+      STRINGS.msgBackupRestored
+        .replace("{recordsAdded}", String(recordsAdded))
+        .replace("{optionsAdded}", String(optionsAdded))
+        .replace("{skipped}", String(skippedCount)),
       "success"
     );
   }
-  return true;
-}
-
-// =============================================================================
-// Google Sheets Backup Sync (Firebase Auth + In-Memory Token)
-// =============================================================================
-
-function loadSheetsMeta() {
-  try {
-    const raw = localStorage.getItem(LOCAL_STORAGE_KEYS.sheetsMeta);
-    if (!raw) return;
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object") {
-      const safeId = extractSpreadsheetId(parsed.spreadsheetId);
-      state.sheets.spreadsheetId = safeId;
-      state.sheets.spreadsheetTitle =
-        safeId && typeof parsed.spreadsheetTitle === "string" ? parsed.spreadsheetTitle : "";
-      state.sheets.lastSyncedAt =
-        safeId && typeof parsed.lastSyncedAt === "string" ? parsed.lastSyncedAt : "";
-    }
-  } catch {
-    // Ignore malformed local metadata
-  }
-}
-
-function saveSheetsMeta() {
-  // Persist ONLY non-sensitive spreadsheet metadata (NEVER access tokens)
-  try {
-    localStorage.setItem(
-      LOCAL_STORAGE_KEYS.sheetsMeta,
-      JSON.stringify({
-        spreadsheetId: state.sheets.spreadsheetId,
-        spreadsheetTitle: state.sheets.spreadsheetTitle,
-        lastSyncedAt: state.sheets.lastSyncedAt,
-      })
-    );
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
-function setSheetsNotice(el, message, tone = "warning") {
-  if (!el) return;
-  el.classList.remove("is-error", "is-success");
-  if (!message) {
-    el.textContent = "";
-    el.hidden = true;
-    return;
-  }
-  if (tone === "error") el.classList.add("is-error");
-  if (tone === "success") el.classList.add("is-success");
-  el.textContent = message;
-  el.hidden = false;
-}
-
-function formatSyncedTimestamp(isoString) {
-  if (!isoString) return STRINGS.gsheetNeverSynced;
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return isoString;
-  const hh = String(date.getHours()).padStart(2, "0");
-  const mm = String(date.getMinutes()).padStart(2, "0");
-  return `${formatDisplayDate(formatDateISO(date))} ${hh}:${mm}`;
-}
-
-function countAllOptions() {
-  return (
-    state.options.truck.length +
-    state.options.forest.length +
-    state.options.kiln.length
-  );
-}
-
-function renderSheetsState() {
-  const signedIn = state.sheets.isSignedIn && Boolean(getSheetsAccessToken());
-  if (dom.gsheetSignedOutPanel) dom.gsheetSignedOutPanel.hidden = signedIn;
-  if (dom.gsheetSignedInPanel) dom.gsheetSignedInPanel.hidden = !signedIn;
-
-  if (dom.gsheetAccountEmail) {
-    dom.gsheetAccountEmail.textContent = state.sheets.user?.email || state.sheets.user?.displayName || "";
-  }
-
-  const hasSheet = Boolean(state.sheets.spreadsheetId);
-  if (dom.gsheetLinkedMeta) dom.gsheetLinkedMeta.hidden = !hasSheet;
-
-  if (hasSheet) {
-    if (dom.gsheetLinkedTitle) {
-      dom.gsheetLinkedTitle.textContent = state.sheets.spreadsheetTitle || state.sheets.spreadsheetId;
-    }
-    if (dom.gsheetLastSynced) {
-      dom.gsheetLastSynced.textContent = formatSyncedTimestamp(state.sheets.lastSyncedAt);
-    }
-    if (dom.gsheetOpenLink) {
-      dom.gsheetOpenLink.href = getSpreadsheetUrl(state.sheets.spreadsheetId);
-    }
-  }
-
-  if (dom.gsheetSyncBtn) dom.gsheetSyncBtn.disabled = !signedIn || !hasSheet;
-  if (dom.gsheetRestoreBtn) dom.gsheetRestoreBtn.disabled = !signedIn || !hasSheet;
-}
-
-function handleSheetsApiError(err) {
-  if (err?.status === 401) {
-    clearSheetsAccessToken();
-    state.sheets.isSignedIn = false;
-    state.sheets.user = null;
-    renderSheetsState();
-    setSheetsNotice(dom.gsheetAuthNotice, STRINGS.gsheetAuthExpired, "warning");
-    showToast(STRINGS.gsheetAuthExpired, "error");
-    return;
-  }
-  const msg = formatTemplate(STRINGS.gsheetMsgError, {
-    detail: err?.message || "Unknown error",
-  });
-  setSheetsNotice(dom.gsheetStatusNotice, msg, "error");
-  showToast(msg, "error");
-}
-
-async function handleSheetsSignIn() {
-  if (dom.gsheetSignInBtn) dom.gsheetSignInBtn.disabled = true;
-  setSheetsNotice(dom.gsheetAuthNotice, "");
-  try {
-    const result = await signInWithGoogleSheets();
-    if (!result) return;
-    state.sheets.user = result.user;
-    state.sheets.isSignedIn = true;
-    setSheetsNotice(dom.gsheetStatusNotice, "");
-    renderSheetsState();
-  } catch (err) {
-    const code = err?.code || "";
-    if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
-      setSheetsNotice(dom.gsheetAuthNotice, STRINGS.gsheetAuthCancelled, "warning");
-    } else if (code === "auth/popup-blocked") {
-      setSheetsNotice(dom.gsheetAuthNotice, STRINGS.gsheetAuthPopupBlocked, "warning");
-    } else if (code === "auth/unauthorized-domain") {
-      setSheetsNotice(
-        dom.gsheetAuthNotice,
-        formatTemplate(STRINGS.gsheetAuthUnauthorizedDomain, {
-          domain: window.location.hostname,
-        }),
-        "error"
-      );
-    } else {
-      const detail = code || err?.message || "Unknown error";
-      setSheetsNotice(
-        dom.gsheetAuthNotice,
-        formatTemplate(STRINGS.gsheetAuthFailed, { detail }),
-        "error"
-      );
-    }
-  } finally {
-    if (dom.gsheetSignInBtn) dom.gsheetSignInBtn.disabled = false;
-  }
-}
-
-async function handleSheetsSignOut() {
-  if (dom.gsheetSignOutBtn) dom.gsheetSignOutBtn.disabled = true;
-  try {
-    await signOutGoogleSheets();
-    state.sheets.user = null;
-    state.sheets.isSignedIn = false;
-    setSheetsNotice(dom.gsheetStatusNotice, "");
-    setSheetsNotice(dom.gsheetAuthNotice, "");
-    renderSheetsState();
-    showToast(STRINGS.gsheetMsgSignedOut, "info");
-  } catch {
-    showToast(STRINGS.msgUnexpectedError, "error");
-  } finally {
-    if (dom.gsheetSignOutBtn) dom.gsheetSignOutBtn.disabled = false;
-  }
-}
-
-async function handleSheetsConnect(e) {
-  e.preventDefault();
-  const spreadsheetId = extractSpreadsheetId(dom.gsheetIdInput?.value || "");
-  if (!spreadsheetId) {
-    setSheetsNotice(dom.gsheetStatusNotice, STRINGS.gsheetInvalidSpreadsheetId, "error");
-    dom.gsheetIdInput?.focus();
-    return;
-  }
-
-  if (dom.gsheetConnectBtn) dom.gsheetConnectBtn.disabled = true;
-  setSheetsNotice(dom.gsheetStatusNotice, "");
-  try {
-    const meta = await fetchSpreadsheetMeta(spreadsheetId);
-    const isSameSheet = meta.spreadsheetId === state.sheets.spreadsheetId;
-    state.sheets.spreadsheetId = meta.spreadsheetId;
-    state.sheets.spreadsheetTitle = meta.title;
-    if (!isSameSheet) {
-      state.sheets.lastSyncedAt = "";
-    }
-    saveSheetsMeta();
-    if (dom.gsheetIdInput) dom.gsheetIdInput.value = "";
-    renderSheetsState();
-    const msg = STRINGS.gsheetMsgConnected.replace("{title}", meta.title);
-    setSheetsNotice(dom.gsheetStatusNotice, msg, "success");
-    showToast(msg, "success");
-  } catch (err) {
-    handleSheetsApiError(err);
-  } finally {
-    if (dom.gsheetConnectBtn) dom.gsheetConnectBtn.disabled = false;
-  }
-}
-
-async function handleSheetsCreateNew() {
-  if (dom.gsheetCreateBtn) dom.gsheetCreateBtn.disabled = true;
-  setSheetsNotice(dom.gsheetStatusNotice, "");
-  try {
-    const title = `${STRINGS.gsheetDefaultSheetNamePrefix} (${getTodayISO()})`;
-    const meta = await createBackupSpreadsheet(title);
-    state.sheets.spreadsheetId = meta.spreadsheetId;
-    state.sheets.spreadsheetTitle = meta.title;
-    state.sheets.lastSyncedAt = "";
-    saveSheetsMeta();
-    renderSheetsState();
-    const msg = STRINGS.gsheetMsgCreated.replace("{title}", meta.title);
-    setSheetsNotice(dom.gsheetStatusNotice, msg, "success");
-    showToast(msg, "success");
-  } catch (err) {
-    handleSheetsApiError(err);
-  } finally {
-    if (dom.gsheetCreateBtn) dom.gsheetCreateBtn.disabled = false;
-  }
-}
-
-function handleSheetsSyncRequest() {
-  if (!state.sheets.spreadsheetId) return;
-  const title = state.sheets.spreadsheetTitle || state.sheets.spreadsheetId;
-  const recordsCount = state.records.length;
-  const optionsCount = countAllOptions();
-
-  const message = STRINGS.gsheetConfirmSyncMessage
-    .replace("{title}", title)
-    .replace("{recordsCount}", String(recordsCount))
-    .replace("{optionsCount}", String(optionsCount));
-
-  openConfirmModal(
-    message,
-    async () => {
-      if (dom.gsheetSyncBtn) dom.gsheetSyncBtn.disabled = true;
-      if (dom.gsheetRestoreBtn) dom.gsheetRestoreBtn.disabled = true;
-      setSheetsNotice(dom.gsheetStatusNotice, "");
-      try {
-        const result = await writeBackupToSpreadsheet(
-          state.sheets.spreadsheetId,
-          state.records,
-          state.options
-        );
-        state.sheets.spreadsheetTitle = result.title;
-        state.sheets.lastSyncedAt = new Date().toISOString();
-        saveSheetsMeta();
-        renderSheetsState();
-        const msg = STRINGS.gsheetMsgSynced
-          .replace("{recordsCount}", String(result.recordsCount))
-          .replace("{optionsCount}", String(result.optionsCount));
-        setSheetsNotice(dom.gsheetStatusNotice, msg, "success");
-        showToast(msg, "success");
-      } catch (err) {
-        handleSheetsApiError(err);
-      } finally {
-        renderSheetsState();
-      }
-    },
-    {
-      title: STRINGS.gsheetConfirmSyncTitle,
-      confirmLabel: STRINGS.gsheetConfirmSyncBtn,
-      isDanger: false,
-    }
-  );
-}
-
-function handleSheetsRestoreRequest() {
-  if (!state.sheets.spreadsheetId) return;
-  const title = state.sheets.spreadsheetTitle || state.sheets.spreadsheetId;
-  const message = STRINGS.gsheetConfirmRestoreMessage.replace("{title}", title);
-
-  openConfirmModal(
-    message,
-    async () => {
-      if (dom.gsheetSyncBtn) dom.gsheetSyncBtn.disabled = true;
-      if (dom.gsheetRestoreBtn) dom.gsheetRestoreBtn.disabled = true;
-      setSheetsNotice(dom.gsheetStatusNotice, "");
-      try {
-        const sheetData = await readBackupFromSpreadsheet(state.sheets.spreadsheetId);
-        if (!sheetData.hasTabs) {
-          setSheetsNotice(dom.gsheetStatusNotice, STRINGS.gsheetNoTabsFound, "warning");
-          showToast(STRINGS.gsheetNoTabsFound, "error");
-          return;
-        }
-        state.sheets.spreadsheetTitle = sheetData.title;
-        saveSheetsMeta();
-        renderSheetsState();
-        await mergeAndPersistBackup({
-          records: sheetData.records,
-          options: sheetData.options,
-        });
-      } catch (err) {
-        handleSheetsApiError(err);
-      } finally {
-        renderSheetsState();
-      }
-    },
-    {
-      title: STRINGS.gsheetConfirmRestoreTitle,
-      confirmLabel: STRINGS.gsheetConfirmRestoreBtn,
-      isDanger: false,
-    }
-  );
 }
 
 // =============================================================================
@@ -1516,10 +1070,17 @@ function renderOptionManagers() {
       delBtn.type = "button";
       delBtn.className = "btn btn-danger-outline btn-xs";
       delBtn.textContent = STRINGS.btnDeleteOption;
-      delBtn.dataset.optionAction = "delete";
-      delBtn.dataset.optionCategory = category;
-      delBtn.dataset.optionId = String(item.id);
       delBtn.setAttribute("aria-label", `${STRINGS.btnDeleteOption} ${item.value}`);
+      delBtn.addEventListener("click", () => {
+        openConfirmModal(
+          STRINGS.confirmDeleteOptionText.replace("{value}", item.value),
+          async () => {
+            await deleteOption(category, item.id);
+            renderAll();
+            showToast(STRINGS.msgOptionDeleted.replace("{value}", item.value), "success");
+          }
+        );
+      });
 
       li.appendChild(span);
       li.appendChild(delBtn);
@@ -1531,7 +1092,7 @@ function renderOptionManagers() {
 }
 
 function renderSortIndicators() {
-  dom.sortButtons.forEach((btn) => {
+  document.querySelectorAll(".sort-btn").forEach((btn) => {
     const col = btn.getAttribute("data-sort-col");
     if (col === state.sort.column) {
       btn.setAttribute("data-sort-dir", state.sort.direction);
@@ -1553,6 +1114,7 @@ function createTableStateRow(colSpan, { loading = false, title = "", desc = "" }
   if (loading) {
     const bar = document.createElement("div");
     bar.className = "skeleton-bar";
+    bar.style.marginBottom = "10px";
     box.appendChild(bar);
   } else if (title) {
     const titleEl = document.createElement("p");
@@ -1581,7 +1143,6 @@ function renderTable() {
   if (dom.inlineClearFiltersBtn) dom.inlineClearFiltersBtn.hidden = !filtersActive;
 
   if (state.isLoading) {
-    state.lastFilteredCount = 0;
     dom.recordsTbody.replaceChildren(
       createTableStateRow(7, { loading: true, desc: STRINGS.loadingRecordsText })
     );
@@ -1591,13 +1152,11 @@ function renderTable() {
   }
 
   const visibleRecords = getFilteredAndSortedRecords();
-  state.lastFilteredCount = visibleRecords.length;
 
   if (dom.recordsCountSummary) {
-    dom.recordsCountSummary.textContent = formatTemplate(STRINGS.tableCountTemplate, {
-      total: state.records.length,
-      filtered: visibleRecords.length,
-    });
+    dom.recordsCountSummary.textContent = STRINGS.tableCountTemplate
+      .replace("{total}", String(state.records.length))
+      .replace("{filtered}", String(visibleRecords.length));
   }
 
   if (visibleRecords.length === 0) {
@@ -1683,15 +1242,21 @@ function renderTable() {
     editBtn.type = "button";
     editBtn.className = "btn btn-secondary btn-xs";
     editBtn.textContent = STRINGS.btnEdit;
-    editBtn.dataset.recordAction = "edit";
-    editBtn.dataset.recordId = String(record.id);
+    editBtn.addEventListener("click", () => openEditModal(record));
 
     const deleteBtn = document.createElement("button");
     deleteBtn.type = "button";
     deleteBtn.className = "btn btn-danger-outline btn-xs";
     deleteBtn.textContent = STRINGS.btnDelete;
-    deleteBtn.dataset.recordAction = "delete";
-    deleteBtn.dataset.recordId = String(record.id);
+    deleteBtn.addEventListener("click", () => {
+      openConfirmModal(STRINGS.confirmDeleteRecordText, async () => {
+        await deleteRecord(record.id);
+        renderFilterSelects();
+        renderTable();
+        renderPaidTable();
+        showToast(STRINGS.msgRecordDeleted, "success");
+      });
+    });
 
     actionsWrap.appendChild(editBtn);
     actionsWrap.appendChild(deleteBtn);
@@ -1831,7 +1396,6 @@ function renderPaidTable() {
   if (!dom.paidRecordsTbody) return;
 
   if (state.isLoading) {
-    state.lastPaidCount = 0;
     dom.paidRecordsTbody.replaceChildren(
       createTableStateRow(4, { loading: true, desc: STRINGS.loadingRecordsText })
     );
@@ -1841,13 +1405,11 @@ function renderPaidTable() {
   }
 
   const paidRecords = getPaidRecords();
-  state.lastPaidCount = paidRecords.length;
 
   if (dom.paidCountSummary) {
-    dom.paidCountSummary.textContent = formatTemplate(STRINGS.tableCountTemplate, {
-      total: state.records.length,
-      filtered: paidRecords.length,
-    });
+    dom.paidCountSummary.textContent = STRINGS.tableCountTemplate
+      .replace("{total}", String(state.records.length))
+      .replace("{filtered}", String(paidRecords.length));
   }
 
   if (paidRecords.length === 0) {
@@ -1855,7 +1417,7 @@ function renderPaidTable() {
     dom.paidRecordsTbody.replaceChildren(
       createTableStateRow(4, {
         title: STRINGS.emptyStateTitle,
-        desc: STRINGS.paidEmptyStateDesc,
+        desc: "ငွေရှင်းပြီး (ရှင်းပြီး / ရှင်ပြီး) မှတ်တမ်း မရှိသေးပါ။",
       })
     );
     return;
@@ -1935,18 +1497,9 @@ function renderPaidPagination(totalVisible, totalPages, startIndex, endIndex) {
 // Modals (Edit & Delete Confirmation)
 // =============================================================================
 
-function restoreModalFocus() {
-  const el = state.lastFocusedElement;
-  state.lastFocusedElement = null;
-  if (el && typeof el.focus === "function" && document.contains(el)) {
-    el.focus();
-  }
-}
-
 function openEditModal(record) {
   if (!dom.editModal) return;
 
-  state.lastFocusedElement = document.activeElement;
   dom.editId.value = record.id;
   dom.editDate.value = record.record_date || getTodayISO();
   dom.editRemarks.value = record.remarks || "";
@@ -1981,24 +1534,11 @@ function closeEditModal() {
   if (dom.editModal) {
     dom.editModal.hidden = true;
   }
-  restoreModalFocus();
 }
 
-function openConfirmModal(message, onConfirm, options = {}) {
+function openConfirmModal(message, onConfirm) {
   if (!dom.confirmModal) return;
-  const {
-    title = STRINGS.confirmModalTitle,
-    confirmLabel = STRINGS.btnConfirmDelete,
-    isDanger = true,
-  } = options;
-
-  state.lastFocusedElement = document.activeElement;
-  if (dom.confirmModalTitle) dom.confirmModalTitle.textContent = title;
   dom.confirmMessage.textContent = message;
-  dom.confirmModalProceed.textContent = confirmLabel;
-  dom.confirmModalProceed.classList.toggle("btn-danger", isDanger);
-  dom.confirmModalProceed.classList.toggle("btn-primary", !isDanger);
-
   state.pendingConfirmAction = onConfirm;
   dom.confirmModal.hidden = false;
   dom.confirmModalProceed.focus();
@@ -2009,7 +1549,6 @@ function closeConfirmModal() {
     dom.confirmModal.hidden = true;
   }
   state.pendingConfirmAction = null;
-  restoreModalFocus();
 }
 
 // =============================================================================
@@ -2095,7 +1634,7 @@ function bindEvents() {
     const kiln_number = dom.addKiln.value.trim();
     const remarks = dom.addRemarks.value.trim();
 
-    if (!isValidISODate(record_date) || !truck_number || !wood_forest || !kiln_number) {
+    if (!record_date || !truck_number || !wood_forest || !kiln_number) {
       showToast(STRINGS.msgFillRequiredFields, "error");
       return;
     }
@@ -2119,8 +1658,6 @@ function bindEvents() {
       renderTable();
       renderPaidTable();
       showToast(STRINGS.msgRecordAdded, "success");
-    } catch {
-      // Error toast already displayed by createRecord
     } finally {
       dom.addSubmitBtn.disabled = false;
     }
@@ -2226,7 +1763,6 @@ function bindEvents() {
   dom.filterDateEnd?.addEventListener("change", handleDateRangeChange);
 
   const clearAllFilters = () => {
-    clearTimeout(remarksDebounceTimer);
     state.filters = {
       date: "",
       dateStart: "",
@@ -2255,50 +1791,6 @@ function bindEvents() {
   dom.clearFiltersBtn?.addEventListener("click", clearAllFilters);
   dom.inlineClearFiltersBtn?.addEventListener("click", clearAllFilters);
 
-  // Delegated Row Actions (Edit / Delete) on Records Table
-  dom.recordsTbody?.addEventListener("click", (e) => {
-    const btn = e.target instanceof Element ? e.target.closest("button[data-record-action]") : null;
-    if (!btn) return;
-    const action = btn.dataset.recordAction;
-    const id = btn.dataset.recordId;
-    const record = state.records.find((r) => String(r.id) === id);
-    if (!record) return;
-
-    if (action === "edit") {
-      openEditModal(record);
-    } else if (action === "delete") {
-      openConfirmModal(STRINGS.confirmDeleteRecordText, async () => {
-        await deleteRecord(record.id);
-        renderFilterSelects();
-        renderTable();
-        renderPaidTable();
-        showToast(STRINGS.msgRecordDeleted, "success");
-      });
-    }
-  });
-
-  // Delegated Delete Actions on Option Management Lists
-  [dom.listOptionTruck, dom.listOptionForest, dom.listOptionKiln].forEach((listEl) => {
-    listEl?.addEventListener("click", (e) => {
-      const btn = e.target instanceof Element ? e.target.closest("button[data-option-action='delete']") : null;
-      if (!btn) return;
-      const category = btn.dataset.optionCategory;
-      const id = btn.dataset.optionId;
-      if (!category || !VALID_OPTION_CATEGORIES.includes(category)) return;
-      const item = state.options[category].find((opt) => String(opt.id) === id);
-      if (!item) return;
-
-      openConfirmModal(
-        formatTemplate(STRINGS.confirmDeleteOptionText, { value: item.value }),
-        async () => {
-          await deleteOption(category, item.id);
-          renderAll();
-          showToast(formatTemplate(STRINGS.msgOptionDeleted, { value: item.value }), "success");
-        }
-      );
-    });
-  });
-
   // Pagination Previous / Next Controls
   dom.paginationPrevBtn?.addEventListener("click", () => {
     if (state.currentPage <= 1) return;
@@ -2308,7 +1800,7 @@ function bindEvents() {
   });
 
   dom.paginationNextBtn?.addEventListener("click", () => {
-    const totalPages = Math.max(1, Math.ceil(state.lastFilteredCount / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(getFilteredAndSortedRecords().length / PAGE_SIZE));
     if (state.currentPage >= totalPages) return;
     state.currentPage += 1;
     renderTable();
@@ -2324,7 +1816,7 @@ function bindEvents() {
   });
 
   dom.paidPaginationNextBtn?.addEventListener("click", () => {
-    const totalPages = Math.max(1, Math.ceil(state.lastPaidCount / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(getPaidRecords().length / PAGE_SIZE));
     if (state.paidCurrentPage >= totalPages) return;
     state.paidCurrentPage += 1;
     renderPaidTable();
@@ -2332,7 +1824,7 @@ function bindEvents() {
   });
 
   // Column Sorting
-  dom.sortButtons.forEach((btn) => {
+  document.querySelectorAll(".sort-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const col = btn.getAttribute("data-sort-col");
       if (!col) return;
@@ -2397,14 +1889,6 @@ function bindEvents() {
     }
   });
 
-  // Google Sheets Backup Sync Actions
-  dom.gsheetSignInBtn?.addEventListener("click", handleSheetsSignIn);
-  dom.gsheetSignOutBtn?.addEventListener("click", handleSheetsSignOut);
-  dom.gsheetConnectForm?.addEventListener("submit", handleSheetsConnect);
-  dom.gsheetCreateBtn?.addEventListener("click", handleSheetsCreateNew);
-  dom.gsheetSyncBtn?.addEventListener("click", handleSheetsSyncRequest);
-  dom.gsheetRestoreBtn?.addEventListener("click", handleSheetsRestoreRequest);
-
   // Dropdown Options Management Forms (Under Table)
   document.querySelectorAll(".option-add-form").forEach((form) => {
     form.addEventListener("submit", async (e) => {
@@ -2413,7 +1897,7 @@ function bindEvents() {
       const category = form.getAttribute("data-category");
       const input = form.querySelector("input");
       const submitBtn = form.querySelector('button[type="submit"]');
-      if (!category || !VALID_OPTION_CATEGORIES.includes(category) || !input) return;
+      if (!category || !input) return;
 
       const value = input.value.trim();
       if (!value) {
@@ -2426,7 +1910,7 @@ function bindEvents() {
         (opt) => opt.value.toLowerCase() === value.toLowerCase()
       );
       if (exists) {
-        showToast(formatTemplate(STRINGS.msgDuplicateOption, { value }), "error");
+        showToast(STRINGS.msgDuplicateOption.replace("{value}", value), "error");
         input.focus();
         return;
       }
@@ -2436,9 +1920,7 @@ function bindEvents() {
         await createOption(category, value);
         input.value = "";
         renderAll();
-        showToast(formatTemplate(STRINGS.msgOptionAdded, { value }), "success");
-      } catch {
-        // Error toast already displayed by createOption
+        showToast(STRINGS.msgOptionAdded.replace("{value}", value), "success");
       } finally {
         if (submitBtn) submitBtn.disabled = false;
       }
@@ -2456,12 +1938,13 @@ function bindEvents() {
     const kiln_number = dom.editKiln.value.trim();
     const remarks = dom.editRemarks.value.trim();
 
-    if (!id || !isValidISODate(record_date) || !truck_number || !wood_forest || !kiln_number) {
+    if (!id || !record_date || !truck_number || !wood_forest || !kiln_number) {
       showToast(STRINGS.msgFillRequiredFields, "error");
       return;
     }
 
-    if (dom.editSaveBtn) dom.editSaveBtn.disabled = true;
+    const saveBtn = document.getElementById("edit-record-save");
+    if (saveBtn) saveBtn.disabled = true;
     try {
       await updateRecord(id, {
         record_date,
@@ -2475,10 +1958,8 @@ function bindEvents() {
       renderTable();
       renderPaidTable();
       showToast(STRINGS.msgRecordUpdated, "success");
-    } catch {
-      // Error toast already displayed by updateRecord
     } finally {
-      if (dom.editSaveBtn) dom.editSaveBtn.disabled = false;
+      if (saveBtn) saveBtn.disabled = false;
     }
   });
 
@@ -2488,19 +1969,14 @@ function bindEvents() {
     if (e.target === dom.editModal) closeEditModal();
   });
 
-  // Confirm Modal Events
+  // Confirm Delete Modal Events
   dom.confirmModalProceed?.addEventListener("click", async () => {
-    if (state.isConfirmRunning || typeof state.pendingConfirmAction !== "function") return;
-    state.isConfirmRunning = true;
+    if (typeof state.pendingConfirmAction !== "function") return;
     dom.confirmModalProceed.disabled = true;
     try {
       await state.pendingConfirmAction();
       closeConfirmModal();
-    } catch {
-      // Mutation helpers already show error toast; close dialog to avoid stale state
-      closeConfirmModal();
     } finally {
-      state.isConfirmRunning = false;
       dom.confirmModalProceed.disabled = false;
     }
   });
@@ -2527,7 +2003,6 @@ function bindEvents() {
   dom.tablePrintBtn?.addEventListener("click", handlePrintPdf);
   window.addEventListener("beforeprint", () => {
     if (state.isPrinting) return;
-    closeAllMultiFilters();
     state.isPrinting = true;
     preparePrintReport();
     renderTable();
@@ -2553,20 +2028,6 @@ function init() {
   if (dom.addDate) {
     dom.addDate.value = getTodayISO();
   }
-  loadSheetsMeta();
-  renderSheetsState();
-  initSheetsAuth(
-    (user) => {
-      state.sheets.user = user;
-      state.sheets.isSignedIn = true;
-      renderSheetsState();
-    },
-    () => {
-      state.sheets.user = null;
-      state.sheets.isSignedIn = false;
-      renderSheetsState();
-    }
-  );
   bindEvents();
   loadInitialData();
 
