@@ -699,6 +699,32 @@
       </div>
     </div>
 
+    <!-- Reload Progress Overlay -->
+    <div
+      id="reload-overlay"
+      class="reload-overlay no-print"
+      hidden
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      <div class="reload-card">
+        <div class="reload-ring-wrap">
+          <svg class="reload-ring-svg" viewBox="0 0 80 80" aria-hidden="true">
+            <circle class="reload-ring-track" cx="40" cy="40" r="32"></circle>
+            <circle id="reload-ring-progress" class="reload-ring-progress" cx="40" cy="40" r="32"></circle>
+          </svg>
+          <span id="reload-percent" class="reload-ring-percent mono-input">0%</span>
+        </div>
+        <p id="reload-label" class="reload-label" data-str="reloadProgressLoading">
+          မှတ်တမ်းများ ပြန်လည်ရယူနေပါသည်...
+        </p>
+        <div class="reload-bar-track" aria-hidden="true">
+          <div id="reload-bar-fill" class="reload-bar-fill"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- Toast Notification Container -->
     <div id="toast-container" class="toast-container no-print" role="status" aria-live="polite"></div>
 

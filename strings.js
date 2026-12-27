@@ -19,6 +19,8 @@ export const STRINGS = {
   navManageOptions: "စာရင်းစီမံရန်",
   bottomAddRecord: "မှတ်တမ်းအသစ် ထည့်သွင်းရန်",
   btnReloadPage: "ပြန်လည်စတင်မည်",
+  reloadProgressLoading: "မှတ်တမ်းများ ပြန်လည်ရယူနေပါသည်...",
+  reloadProgressDone: "ပြန်လည်စတင်ပြီးပါပြီ",
   btnPrintPdf: "PDF ထုတ်ရန်",
 
   // Month abbreviations used for Date format: DD-MMM-YYYY (e.g. 20-Jan-2026)

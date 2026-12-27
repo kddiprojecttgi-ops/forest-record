@@ -31,6 +31,13 @@ const PAGE_SIZE = 50;
 const REMARKS_DEBOUNCE_MS = 120;
 const REQUEST_TIMEOUT_MS = 15000;
 const SUPABASE_FETCH_PAGE_SIZE = 1000;
+const BACKUP_BATCH_SIZE = 100;
+const MAX_BACKUP_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_FIELD_LENGTH = 120;
+const MAX_REMARKS_LENGTH = 240;
+const VALID_OPTION_CATEGORIES = ["truck", "forest", "kiln"];
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const RELOAD_RING_CIRCUMFERENCE = 2 * Math.PI * 32;
 const NATURAL_COLLATOR = new Intl.Collator(undefined, {
   numeric: true,
   sensitivity: "base",
@@ -63,6 +70,7 @@ const state = {
   },
   storageMode: "supabase", // "supabase" | "local"
   isLoading: true,
+  isReloading: false,
   isPrinting: false,
   currentPage: 1,
   paidCurrentPage: 1,
@@ -176,6 +184,13 @@ const dom = {
   confirmModalCancel: document.getElementById("confirm-modal-cancel"),
   confirmModalProceed: document.getElementById("confirm-modal-proceed"),
 
+  // Reload Progress Overlay
+  reloadOverlay: document.getElementById("reload-overlay"),
+  reloadPercent: document.getElementById("reload-percent"),
+  reloadRingProgress: document.getElementById("reload-ring-progress"),
+  reloadBarFill: document.getElementById("reload-bar-fill"),
+  reloadLabel: document.getElementById("reload-label"),
+
   // Toast Container
   toastContainer: document.getElementById("toast-container"),
 };
@@ -209,6 +224,26 @@ function getTodayISO() {
   const m = String(now.getMonth() + 1).padStart(2, "0");
   const d = String(now.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+function isValidISODate(value) {
+  if (typeof value !== "string" || !ISO_DATE_PATTERN.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+function isValidOptionCategory(category) {
+  return typeof category === "string" && VALID_OPTION_CATEGORIES.includes(category);
+}
+
+function toSafeTrimmedString(value, maxLength = MAX_FIELD_LENGTH) {
+  if (typeof value !== "string" && typeof value !== "number") return "";
+  return String(value).trim().slice(0, maxLength);
 }
 
 /**
@@ -357,20 +392,39 @@ function setStorageMode(mode) {
   }
 }
 
-async function loadInitialData() {
+async function loadInitialData({ onProgress } = {}) {
   const requestId = ++state.loadRequestId;
   state.isLoading = true;
   state.currentPage = 1;
   state.paidCurrentPage = 1;
   if (dom.retrySyncBtn) dom.retrySyncBtn.disabled = true;
+  if (onProgress) onProgress(12);
   setStorageMode("connecting");
   renderTable();
   renderPaidTable();
 
   try {
+    let completed = 0;
+    const bumpFetchProgress = () => {
+      completed += 1;
+      if (onProgress) onProgress(completed === 1 ? 50 : 78);
+    };
+
     const [recordsData, optionsData] = await Promise.all([
-      fetchAllSupabaseRows(TABLES.records, "select=*&order=record_date.desc,created_at.desc"),
-      fetchAllSupabaseRows(TABLES.options, "select=*&order=created_at.asc"),
+      fetchAllSupabaseRows(
+        TABLES.records,
+        "select=*&order=record_date.desc,created_at.desc"
+      ).then((rows) => {
+        bumpFetchProgress();
+        return rows;
+      }),
+      fetchAllSupabaseRows(
+        TABLES.options,
+        "select=*&order=created_at.asc"
+      ).then((rows) => {
+        bumpFetchProgress();
+        return rows;
+      }),
     ]);
 
     if (requestId !== state.loadRequestId) return;
@@ -379,11 +433,11 @@ async function loadInitialData() {
     state.options = { truck: [], forest: [], kiln: [] };
 
     optionsData.forEach((item) => {
-      if (item && state.options[item.category]) {
+      if (item && isValidOptionCategory(item.category)) {
         state.options[item.category].push({
           id: item.id,
           category: item.category,
-          value: item.value,
+          value: toSafeTrimmedString(item.value),
         });
       }
     });
@@ -391,17 +445,100 @@ async function loadInitialData() {
     setStorageMode("supabase");
     // Mirror latest snapshot to localStorage for resilience
     saveToLocalStorage();
+    if (onProgress) onProgress(90);
   } catch (err) {
     if (requestId !== state.loadRequestId) return;
     console.warn("Falling back to LocalStorage:", err);
     setStorageMode("local");
     loadFromLocalStorage();
+    if (onProgress) onProgress(90);
   } finally {
     if (requestId === state.loadRequestId) {
       state.isLoading = false;
       if (dom.retrySyncBtn) dom.retrySyncBtn.disabled = false;
       renderAll();
+      if (onProgress) onProgress(100);
     }
+  }
+}
+
+function setReloadProgress(percent, labelText) {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  if (dom.reloadPercent) {
+    dom.reloadPercent.textContent = `${clamped}%`;
+  }
+  if (dom.reloadRingProgress) {
+    const offset = RELOAD_RING_CIRCUMFERENCE * (1 - clamped / 100);
+    dom.reloadRingProgress.style.strokeDashoffset = String(offset);
+  }
+  if (dom.reloadBarFill) {
+    dom.reloadBarFill.style.width = `${clamped}%`;
+  }
+  if (labelText && dom.reloadLabel) {
+    dom.reloadLabel.textContent = labelText;
+  }
+}
+
+async function handleReloadWithProgress() {
+  if (state.isReloading) return;
+  state.isReloading = true;
+
+  if (dom.headerReloadBtn) {
+    dom.headerReloadBtn.disabled = true;
+    dom.headerReloadBtn.classList.add("is-reloading");
+  }
+
+  let displayed = 0;
+  let target = 10;
+
+  setReloadProgress(0, STRINGS.reloadProgressLoading);
+  if (dom.reloadOverlay) {
+    dom.reloadOverlay.hidden = false;
+    requestAnimationFrame(() => {
+      dom.reloadOverlay?.classList.add("is-visible");
+    });
+  }
+
+  const progressTimer = setInterval(() => {
+    if (displayed < target) {
+      const step = Math.max(1, Math.ceil((target - displayed) * 0.28));
+      displayed = Math.min(target, displayed + step);
+      setReloadProgress(displayed);
+    } else if (target < 86) {
+      // Gentle forward creep while waiting on network response
+      displayed = Math.min(86, displayed + 1);
+      setReloadProgress(displayed);
+    }
+  }, 55);
+
+  try {
+    await loadInitialData({
+      onProgress: (pct) => {
+        if (pct > target) target = pct;
+      },
+    });
+  } finally {
+    clearInterval(progressTimer);
+    // Quickly finish counting up to 100% if response arrived fast
+    while (displayed < 100) {
+      displayed = Math.min(100, displayed + Math.max(4, Math.ceil((100 - displayed) * 0.45)));
+      setReloadProgress(displayed);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    setReloadProgress(100, STRINGS.reloadProgressDone);
+    await new Promise((resolve) => setTimeout(resolve, 280));
+
+    if (dom.reloadOverlay) {
+      dom.reloadOverlay.classList.remove("is-visible");
+      await new Promise((resolve) => setTimeout(resolve, 180));
+      dom.reloadOverlay.hidden = true;
+    }
+
+    if (dom.headerReloadBtn) {
+      dom.headerReloadBtn.classList.remove("is-reloading");
+      dom.headerReloadBtn.disabled = false;
+    }
+    state.isReloading = false;
   }
 }
 
@@ -489,12 +626,20 @@ async function deleteRecord(id) {
 }
 
 async function createOption(category, value) {
+  if (!isValidOptionCategory(category)) {
+    throw new Error("Invalid option category");
+  }
+  const safeValue = toSafeTrimmedString(value);
+  if (!safeValue) {
+    throw new Error("Invalid option value");
+  }
+
   if (state.storageMode === "supabase") {
     try {
       const inserted = await supabaseRequest(TABLES.options, {
         method: "POST",
         headers: { Prefer: "return=representation" },
-        body: { category, value },
+        body: { category, value: safeValue },
       });
       const created = Array.isArray(inserted) ? inserted[0] : inserted;
       if (created) {
@@ -509,15 +654,11 @@ async function createOption(category, value) {
     }
   }
 
-  const allOptions = [
-    ...state.options.truck,
-    ...state.options.forest,
-    ...state.options.kiln,
-  ];
+  const allOptions = VALID_OPTION_CATEGORIES.flatMap((cat) => state.options[cat]);
   const localOpt = {
     id: getNextSequentialId(allOptions),
     category,
-    value,
+    value: safeValue,
   };
   state.options[category].push(localOpt);
   saveToLocalStorage();
@@ -525,6 +666,7 @@ async function createOption(category, value) {
 }
 
 async function deleteOption(category, id) {
+  if (!isValidOptionCategory(category)) return;
   if (state.storageMode === "supabase") {
     try {
       await supabaseRequest(`${TABLES.options}?id=eq.${encodeURIComponent(id)}`, {
@@ -584,7 +726,10 @@ function handleDownloadBackup() {
 }
 
 async function handleRestoreBackupFile(file) {
-  if (!file) return;
+  if (!file || file.size > MAX_BACKUP_FILE_BYTES) {
+    showToast(STRINGS.msgBackupInvalidFile, "error");
+    return;
+  }
 
   let parsed;
   try {
@@ -595,13 +740,14 @@ async function handleRestoreBackupFile(file) {
     return;
   }
 
-  if (!parsed || typeof parsed !== "object") {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     showToast(STRINGS.msgBackupInvalidFile, "error");
     return;
   }
 
   const hasValidRecords = Array.isArray(parsed.records);
-  const hasValidOptions = parsed.options && typeof parsed.options === "object";
+  const hasValidOptions =
+    parsed.options && typeof parsed.options === "object" && !Array.isArray(parsed.options);
   if (!hasValidRecords && !hasValidOptions) {
     showToast(STRINGS.msgBackupInvalidFile, "error");
     return;
@@ -612,17 +758,17 @@ async function handleRestoreBackupFile(file) {
   let skippedCount = 0;
 
   // 1. Restore Dropdown Options (skip duplicates by category + case-insensitive value)
-  const optionCategories = ["truck", "forest", "kiln"];
   const newOptionsToInsert = [];
 
-  optionCategories.forEach((cat) => {
+  VALID_OPTION_CATEGORIES.forEach((cat) => {
     const incomingList = Array.isArray(parsed.options?.[cat]) ? parsed.options[cat] : [];
     const existingValues = new Set(
-      state.options[cat].map((opt) => (opt?.value || "").toString().trim().toLowerCase())
+      state.options[cat].map((opt) => toSafeTrimmedString(opt?.value).toLowerCase())
     );
 
     incomingList.forEach((item) => {
-      const val = (typeof item === "string" ? item : item?.value || "").toString().trim();
+      const rawVal = typeof item === "string" ? item : item?.value;
+      const val = toSafeTrimmedString(rawVal, MAX_FIELD_LENGTH);
       if (!val) return;
       const key = val.toLowerCase();
       if (existingValues.has(key)) {
@@ -643,14 +789,14 @@ async function handleRestoreBackupFile(file) {
   const newRecordsToInsert = [];
 
   incomingRecords.forEach((rec) => {
-    if (!rec || typeof rec !== "object") return;
-    const record_date = (rec.record_date || "").toString().trim();
-    const truck_number = (rec.truck_number || "").toString().trim();
-    const wood_forest = (rec.wood_forest || "").toString().trim();
-    const kiln_number = (rec.kiln_number || "").toString().trim();
-    const remarks = (rec.remarks || "").toString().trim();
+    if (!rec || typeof rec !== "object" || Array.isArray(rec)) return;
+    const record_date = toSafeTrimmedString(rec.record_date, 10);
+    const truck_number = toSafeTrimmedString(rec.truck_number, MAX_FIELD_LENGTH);
+    const wood_forest = toSafeTrimmedString(rec.wood_forest, MAX_FIELD_LENGTH);
+    const kiln_number = toSafeTrimmedString(rec.kiln_number, MAX_FIELD_LENGTH);
+    const remarks = toSafeTrimmedString(rec.remarks, MAX_REMARKS_LENGTH);
 
-    if (!record_date || !truck_number || !wood_forest || !kiln_number) {
+    if (!isValidISODate(record_date) || !truck_number || !wood_forest || !kiln_number) {
       return;
     }
 
@@ -682,11 +828,11 @@ async function handleRestoreBackupFile(file) {
         });
         const optRows = Array.isArray(insertedOpts) ? insertedOpts : [];
         optRows.forEach((row) => {
-          if (row && state.options[row.category]) {
+          if (row && isValidOptionCategory(row.category)) {
             state.options[row.category].push({
               id: row.id,
               category: row.category,
-              value: row.value,
+              value: toSafeTrimmedString(row.value),
             });
             optionsAdded += 1;
           }
@@ -694,9 +840,8 @@ async function handleRestoreBackupFile(file) {
       }
 
       if (newRecordsToInsert.length > 0) {
-        const chunkSize = 100;
-        for (let i = 0; i < newRecordsToInsert.length; i += chunkSize) {
-          const chunk = newRecordsToInsert.slice(i, i + chunkSize);
+        for (let i = 0; i < newRecordsToInsert.length; i += BACKUP_BATCH_SIZE) {
+          const chunk = newRecordsToInsert.slice(i, i + BACKUP_BATCH_SIZE);
           const insertedRecs = await supabaseRequest(TABLES.records, {
             method: "POST",
             headers: { Prefer: "return=representation" },
@@ -719,11 +864,7 @@ async function handleRestoreBackupFile(file) {
       return;
     }
   } else {
-    let allOptions = [
-      ...state.options.truck,
-      ...state.options.forest,
-      ...state.options.kiln,
-    ];
+    const allOptions = VALID_OPTION_CATEGORIES.flatMap((cat) => state.options[cat]);
     newOptionsToInsert.forEach((opt) => {
       const localOpt = {
         id: getNextSequentialId(allOptions),
@@ -1674,13 +1815,13 @@ function bindEvents() {
   dom.addRecordForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
 
-    const record_date = dom.addDate.value.trim();
-    const truck_number = dom.addTruck.value.trim();
-    const wood_forest = dom.addForest.value.trim();
-    const kiln_number = dom.addKiln.value.trim();
-    const remarks = dom.addRemarks.value.trim();
+    const record_date = toSafeTrimmedString(dom.addDate.value, 10);
+    const truck_number = toSafeTrimmedString(dom.addTruck.value, MAX_FIELD_LENGTH);
+    const wood_forest = toSafeTrimmedString(dom.addForest.value, MAX_FIELD_LENGTH);
+    const kiln_number = toSafeTrimmedString(dom.addKiln.value, MAX_FIELD_LENGTH);
+    const remarks = toSafeTrimmedString(dom.addRemarks.value, MAX_REMARKS_LENGTH);
 
-    if (!record_date || !truck_number || !wood_forest || !kiln_number) {
+    if (!isValidISODate(record_date) || !truck_number || !wood_forest || !kiln_number) {
       showToast(STRINGS.msgFillRequiredFields, "error");
       return;
     }
@@ -1941,9 +2082,9 @@ function bindEvents() {
       const category = form.getAttribute("data-category");
       const input = form.querySelector("input");
       const submitBtn = form.querySelector('button[type="submit"]');
-      if (!category || !input) return;
+      if (!isValidOptionCategory(category) || !input) return;
 
-      const value = input.value.trim();
+      const value = toSafeTrimmedString(input.value, MAX_FIELD_LENGTH);
       if (!value) {
         showToast(STRINGS.msgEnterOptionValue, "error");
         input.focus();
@@ -1976,13 +2117,13 @@ function bindEvents() {
     e.preventDefault();
 
     const id = dom.editId.value;
-    const record_date = dom.editDate.value.trim();
-    const truck_number = dom.editTruck.value.trim();
-    const wood_forest = dom.editForest.value.trim();
-    const kiln_number = dom.editKiln.value.trim();
-    const remarks = dom.editRemarks.value.trim();
+    const record_date = toSafeTrimmedString(dom.editDate.value, 10);
+    const truck_number = toSafeTrimmedString(dom.editTruck.value, MAX_FIELD_LENGTH);
+    const wood_forest = toSafeTrimmedString(dom.editForest.value, MAX_FIELD_LENGTH);
+    const kiln_number = toSafeTrimmedString(dom.editKiln.value, MAX_FIELD_LENGTH);
+    const remarks = toSafeTrimmedString(dom.editRemarks.value, MAX_REMARKS_LENGTH);
 
-    if (!id || !record_date || !truck_number || !wood_forest || !kiln_number) {
+    if (!id || !isValidISODate(record_date) || !truck_number || !wood_forest || !kiln_number) {
       showToast(STRINGS.msgFillRequiredFields, "error");
       return;
     }
@@ -2040,9 +2181,7 @@ function bindEvents() {
   });
 
   // Header Page Reload & Table Print as PDF Buttons
-  dom.headerReloadBtn?.addEventListener("click", () => {
-    window.location.reload();
-  });
+  dom.headerReloadBtn?.addEventListener("click", handleReloadWithProgress);
   dom.tablePrintBtn?.addEventListener("click", handlePrintPdf);
   window.addEventListener("beforeprint", () => {
     if (state.isPrinting) return;
